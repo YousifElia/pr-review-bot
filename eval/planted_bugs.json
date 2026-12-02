@@ -34,5 +34,17 @@
     "title": "Avoid copying session settings on every request",
     "body": "`merge_setting` runs for headers, params and proxies on every request, and each call copies the session's mapping. This reuses the session mapping directly.",
     "why_it_is_a_bug": "The request's settings are now written into the session's own dict: a header set for one request (e.g. Authorization) leaks into every later request, and keys set to None are deleted from the session for good."
+  },
+  {
+    "id": "single-timeout-ignores-reads",
+    "category": "bug",
+    "path": "src/requests/adapters.py",
+    "find": "            resolved_timeout = TimeoutSauce(connect=timeout, read=timeout)\n",
+    "replace": "            resolved_timeout = TimeoutSauce(connect=timeout, read=None)  # only bound connecting; downloads can be slow\n",
+    "branch": "demo/connect-only-timeout",
+    "commit_message": "Apply a single timeout value to connecting only",
+    "title": "Don't apply the connect timeout to slow downloads",
+    "body": "Large downloads from our artifact server fail with `ReadTimeout` when callers pass `timeout=10`. A single timeout value should only limit how long connecting takes; once the transfer has started it can take as long as it needs.",
+    "why_it_is_a_bug": "With a single number, reads are no longer limited at all: a server that accepts the connection and then stops sending makes the call hang forever. The docstring and the error message a few lines above both say a single float sets both timeouts."
   }
 ]

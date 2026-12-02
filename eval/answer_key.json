@@ -22,5 +22,13 @@
     "line": 96,
     "category": "bug",
     "branch": "demo/avoid-copying-session-settings"
+  },
+  {
+    "id": "single-timeout-ignores-reads",
+    "pr": 4,
+    "path": "src/requests/adapters.py",
+    "line": 693,
+    "category": "bug",
+    "branch": "demo/connect-only-timeout"
   }
 ]
