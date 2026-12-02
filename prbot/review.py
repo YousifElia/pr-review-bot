@@ -1,0 +1,201 @@
+"""Review a pull request one file at a time with a local model.
+
+For each changed file:
+  1. render its hunks with a line number on every line (diff.render)
+  2. build a JSON schema whose `line` field only allows lines GitHub accepts
+  3. ask the model; Ollama turns the schema into a grammar, so the answer always parses
+  4. validate the answer with pydantic, drop nitpicks, keep one comment per line
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from typing import Literal
+
+from pydantic import BaseModel
+
+from .diff import FileDiff, parse_diff, render
+from .github import GitHub
+from .llm import Ollama
+
+SEVERITIES = ["critical", "major", "minor", "nit"]
+CATEGORIES = ["bug", "security", "performance", "maintainability", "style"]
+MAX_COMMENTS_PER_FILE = 5
+CHARS_PER_TOKEN = 3.5  # rough average for code; only used to keep prompts inside the context window
+RESERVED_FOR_ANSWER = 1500  # tokens left free for the model's reply
+
+SYSTEM_PROMPT = """You are a careful senior Python reviewer. You review one file of a pull request at a time.
+
+Rules:
+- Look for real problems that the added lines (+) introduce: bugs, security holes, broken promises made by docstrings or nearby code, performance traps.
+- Removed lines (-) show what the code did before. Use them to understand the change; you cannot comment on them.
+- Lines starting with '@@' show the nearest function or class definition above that part of the file.
+- Ignore style, naming and formatting.
+- Every comment must use a line number from the left column of the diff.
+- If the change is correct, answer {"comments": []}. An empty review is the right answer when nothing is wrong.
+- Each comment says what is wrong, why it matters, and how to fix it, in at most three sentences.
+
+Answer with JSON only, in this shape:
+{"comments": [{"file": ..., "line": ..., "comment": ..., "category": ..., "severity": ..., "suggestion": optional replacement code}]}"""
+
+
+class Comment(BaseModel):
+    file: str
+    line: int
+    comment: str
+    category: Literal["bug", "security", "performance", "maintainability", "style"]
+    severity: Literal["critical", "major", "minor", "nit"]
+    suggestion: str | None = None
+
+
+class FileReview(BaseModel):
+    comments: list[Comment]
+
+
+def review_schema(fd: FileDiff) -> dict:
+    """JSON schema for Ollama's `format` field (DECISIONS.md D5).
+
+    `line` is an enum of the commentable lines, so the model can't cite a line GitHub would
+    reject. `comment` comes before `category` and `severity`: the model explains, then labels.
+    """
+    return {
+        "type": "object",
+        "properties": {
+            "comments": {
+                "type": "array",
+                "maxItems": MAX_COMMENTS_PER_FILE,
+                "items": {
+                    "type": "object",
+                    "properties": {
+                        "file": {"type": "string", "enum": [fd.path]},
+                        "line": {"type": "integer", "enum": fd.commentable_lines},
+                        "comment": {"type": "string"},
+                        "category": {"type": "string", "enum": CATEGORIES},
+                        "severity": {"type": "string", "enum": SEVERITIES},
+                        "suggestion": {"type": "string"},
+                    },
+                    "required": ["file", "line", "comment", "category", "severity"],
+                },
+            }
+        },
+        "required": ["comments"],
+    }
+
+
+def build_messages(pr: dict, fd: FileDiff) -> list[dict]:
+    description = (pr.get("body") or "(no description)").strip()[:2000]
+    user = (
+        f"Pull request #{pr['number']}: {pr['title']}\n"
+        f"Description: {description}\n\n"
+        f"File: {fd.path}\n"
+        "Diff (new-file line numbers on the left; '+' added, '-' removed, ' ' unchanged):\n"
+        f"{render(fd)}\n"
+    )
+    return [{"role": "system", "content": SYSTEM_PROMPT}, {"role": "user", "content": user}]
+
+
+def estimated_tokens(messages: list[dict]) -> int:
+    return int(sum(len(m["content"]) for m in messages) / CHARS_PER_TOKEN)
+
+
+def split_to_fit(fd: FileDiff, budget_tokens: int, pr: dict) -> list[FileDiff]:
+    """Ollama silently cuts prompts longer than the context window, so a big file is reviewed
+    in pieces: consecutive hunks are grouped until adding the next one would overflow."""
+    groups: list[FileDiff] = []
+    current = []
+    for hunk in fd.hunks:
+        candidate = FileDiff(fd.path, current + [hunk])
+        if current and estimated_tokens(build_messages(pr, candidate)) > budget_tokens:
+            groups.append(FileDiff(fd.path, current))
+            current = [hunk]
+        else:
+            current.append(hunk)
+    if current:
+        groups.append(FileDiff(fd.path, current))
+    return groups
+
+
+@dataclass
+class FileResult:
+    path: str
+    comments: list[Comment]
+    dropped: int  # "nit" severity or "style" category, dropped unless keep_nits
+    seconds: float
+    prompt_tokens: int
+    output_tokens: int
+    tokens_per_second: float | None
+    warnings: list[str] = field(default_factory=list)
+
+
+@dataclass
+class PullReview:
+    number: int
+    title: str
+    head_sha: str
+    files: list[FileResult]
+    skipped_files: list[str]
+
+    @property
+    def comments(self) -> list[Comment]:
+        return [c for f in self.files for c in f.comments]
+
+    @property
+    def seconds(self) -> float:
+        return sum(f.seconds for f in self.files)
+
+
+def review_file(llm: Ollama, pr: dict, fd: FileDiff, keep_nits: bool = False) -> FileResult:
+    budget = llm.num_ctx - RESERVED_FOR_ANSWER
+    kept: list[Comment] = []
+    warnings: list[str] = []
+    dropped = prompt_tokens = output_tokens = 0
+    seconds = 0.0
+    speeds: list[float] = []
+    for part in split_to_fit(fd, budget, pr):
+        messages = build_messages(pr, part)
+        if estimated_tokens(messages) > budget:
+            warnings.append("one hunk is bigger than the context window; Ollama will cut the start of the prompt")
+        result = llm.chat(messages, schema=review_schema(part))
+        allowed = set(part.commentable_lines)
+        for c in FileReview.model_validate_json(result.content).comments:
+            if c.file != fd.path or c.line not in allowed:  # impossible if the grammar held; checked anyway
+                warnings.append(f"dropped a comment on line {c.line}: not part of the diff")
+            elif (c.severity == "nit" or c.category == "style") and not keep_nits:
+                # The prompt says "ignore style", but models don't always listen (see OBSERVATIONS.md),
+                # so the code enforces it: the schema's labels let code decide what gets posted.
+                dropped += 1
+            else:
+                kept.append(c)
+        seconds += result.seconds
+        prompt_tokens += result.prompt_tokens
+        output_tokens += result.output_tokens
+        if result.tokens_per_second:
+            speeds.append(result.tokens_per_second)
+
+    # One comment per line is enough: keep the most severe one.
+    rank = {s: i for i, s in enumerate(SEVERITIES)}
+    best: dict[int, Comment] = {}
+    for c in kept:
+        if c.line not in best or rank[c.severity] < rank[best[c.line].severity]:
+            best[c.line] = c
+    return FileResult(
+        path=fd.path,
+        comments=sorted(best.values(), key=lambda c: c.line),
+        dropped=dropped,
+        seconds=seconds,
+        prompt_tokens=prompt_tokens,
+        output_tokens=output_tokens,
+        tokens_per_second=sum(speeds) / len(speeds) if speeds else None,
+        warnings=warnings,
+    )
+
+
+def review_pull(gh: GitHub, llm: Ollama, number: int, keep_nits: bool = False,
+                extensions: tuple[str, ...] = (".py",)) -> PullReview:
+    pr = gh.pull(number)
+    diff_text = gh.pull_diff(number)
+    reviewable = parse_diff(diff_text, extensions)
+    reviewed_paths = {fd.path for fd in reviewable}
+    skipped = [fd.path for fd in parse_diff(diff_text, extensions=()) if fd.path not in reviewed_paths]
+    files = [review_file(llm, pr, fd, keep_nits) for fd in reviewable]
+    return PullReview(number=number, title=pr["title"], head_sha=pr["head"]["sha"], files=files, skipped_files=skipped)

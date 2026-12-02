@@ -1,0 +1,38 @@
+[
+  {
+    "id": "auth-same-scheme-redirect",
+    "category": "security",
+    "path": "src/requests/sessions.py",
+    "find": "        if old_parsed.hostname != new_parsed.hostname:\n",
+    "replace": "        if old_parsed.hostname != new_parsed.hostname and old_parsed.scheme != new_parsed.scheme:\n",
+    "branch": "demo/keep-auth-same-scheme-redirects",
+    "commit_message": "Keep Authorization header on same-scheme redirects",
+    "title": "Keep credentials on same-scheme redirects",
+    "body": "Our file service redirects `https://api.example.com/files/1` to `https://cdn.example.com/files/1`, and requests drops the `Authorization` header on the way, so the download fails with 401.\n\nThis only strips the header when the scheme changes as well, which still covers the HTTPS to HTTP downgrade.",
+    "why_it_is_a_bug": "Credentials now go to a different host whenever the scheme stays the same: any HTTPS redirect to another host (including an attacker's) receives the user's Authorization header."
+  },
+  {
+    "id": "case-sensitive-header-lookup",
+    "category": "bug",
+    "path": "src/requests/structures.py",
+    "find": "        return self._store[key.lower()][1]\n",
+    "replace": "        return self._store[key][1]\n",
+    "branch": "demo/faster-header-lookup",
+    "commit_message": "Skip lower() in CaseInsensitiveDict.__getitem__",
+    "title": "Speed up CaseInsensitiveDict lookups",
+    "body": "Header lookups are on the hot path of every request. This drops the extra `.lower()` call from `__getitem__`.",
+    "why_it_is_a_bug": "Keys are stored lowercased (see __setitem__ just above), so headers['Content-Type'] now raises KeyError: lookups only work for keys that are already lowercase."
+  },
+  {
+    "id": "shared-session-settings",
+    "category": "bug",
+    "path": "src/requests/sessions.py",
+    "find": "    merged_setting = dict_class(to_key_val_list(session_setting))  # type: ignore[arg-type]  # isinstance narrows Any to Mapping[Unknown]\n",
+    "replace": "    merged_setting = session_setting  # reuse the session's mapping instead of copying it\n",
+    "branch": "demo/avoid-copying-session-settings",
+    "commit_message": "Avoid copying session settings in merge_setting",
+    "title": "Avoid copying session settings on every request",
+    "body": "`merge_setting` runs for headers, params and proxies on every request, and each call copies the session's mapping. This reuses the session mapping directly.",
+    "why_it_is_a_bug": "The request's settings are now written into the session's own dict: a header set for one request (e.g. Authorization) leaks into every later request, and keys set to None are deleted from the session for good."
+  }
+]

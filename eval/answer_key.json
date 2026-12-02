@@ -1,0 +1,26 @@
+[
+  {
+    "id": "auth-same-scheme-redirect",
+    "pr": 1,
+    "path": "src/requests/sessions.py",
+    "line": 158,
+    "category": "security",
+    "branch": "demo/keep-auth-same-scheme-redirects"
+  },
+  {
+    "id": "case-sensitive-header-lookup",
+    "pr": 2,
+    "path": "src/requests/structures.py",
+    "line": 65,
+    "category": "bug",
+    "branch": "demo/faster-header-lookup"
+  },
+  {
+    "id": "shared-session-settings",
+    "pr": 3,
+    "path": "src/requests/sessions.py",
+    "line": 96,
+    "category": "bug",
+    "branch": "demo/avoid-copying-session-settings"
+  }
+]

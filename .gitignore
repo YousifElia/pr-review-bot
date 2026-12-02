@@ -1,0 +1,11 @@
+# Python
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+
+# Secrets: never commit
+.env
+
+# Local data (SQLite database, code index): rebuilt on each machine
+data/
