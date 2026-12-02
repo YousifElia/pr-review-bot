@@ -30,5 +30,86 @@
     "line": 693,
     "category": "bug",
     "branch": "demo/connect-only-timeout"
+  },
+  {
+    "id": "fix-demo-case-sensitive-delete",
+    "pr": 5,
+    "path": "src/requests/structures.py",
+    "line": 68,
+    "category": "bug",
+    "branch": "demo/simplify-header-delete",
+    "eval": false
+  },
+  {
+    "id": "netrc-host-from-netloc",
+    "pr": 6,
+    "path": "src/requests/utils.py",
+    "line": 261,
+    "category": "security",
+    "branch": "demo/netrc-host-as-written",
+    "eval": true
+  },
+  {
+    "id": "ca-bundle-disables-tls",
+    "pr": 7,
+    "path": "src/requests/adapters.py",
+    "line": 321,
+    "category": "security",
+    "branch": "demo/explicit-verify-check",
+    "eval": true
+  },
+  {
+    "id": "http-500-not-raised",
+    "pr": 8,
+    "path": "src/requests/models.py",
+    "line": 1165,
+    "category": "bug",
+    "branch": "demo/tidy-status-ranges",
+    "eval": true
+  },
+  {
+    "id": "session-close-leaks-connections",
+    "pr": 9,
+    "path": "src/requests/sessions.py",
+    "line": 885,
+    "category": "bug",
+    "branch": "demo/clear-adapters-on-close",
+    "eval": true
+  },
+  {
+    "id": "iter-slices-skips-characters",
+    "pr": 10,
+    "path": "src/requests/utils.py",
+    "line": 630,
+    "category": "bug",
+    "branch": "demo/iter-slices-boundary",
+    "eval": true
+  },
+  {
+    "id": "clean-netrc-docstring",
+    "pr": 11,
+    "path": "src/requests/utils.py",
+    "line": null,
+    "category": "clean",
+    "branch": "demo/clearer-netrc-docstring",
+    "eval": true
+  },
+  {
+    "id": "clean-rename-error-message",
+    "pr": 12,
+    "path": "src/requests/models.py",
+    "line": null,
+    "category": "clean",
+    "branch": "demo/rename-http-error-msg",
+    "eval": true
+  },
+  {
+    "id": "clean-cert-verify-comment",
+    "pr": 13,
+    "path": "src/requests/adapters.py",
+    "line": null,
+    "category": "clean",
+    "branch": "demo/explain-cert-location",
+    "eval": true
   }
 ]

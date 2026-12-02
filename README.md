@@ -51,12 +51,20 @@ The watcher and the chat page share `data/prbot.sqlite`. The watcher keeps Windo
 ```powershell
 .venv\Scripts\python -m prbot index                   # build the code index from main (about 20 s)
 .venv\Scripts\python -m prbot search "where is the Authorization header removed on redirect"
-.venv\Scripts\python -m prbot review 4 --no-rag       # compare a review without related code
-.venv\Scripts\python -m prbot review 4 --think        # let the model reason first (slower)
-.venv\Scripts\python bakeoff\rag_experiment.py         # all planted PRs, 5 settings, one table
+.venv\Scripts\python -m prbot review 4 --rag          # include related code in a review (off by default)
+.venv\Scripts\python -m prbot review 4 --think        # let the model reason first (slower, fewer false alarms)
 ```
 
-Reviews include focused related code (the changed function, what it calls, what calls it) when the index exists. The chat's `search_code` tool searches the same index.
+The chat's `search_code` tool uses the index. Reviews leave related code out by default: on the 12-PR eval set it halved the number of correct explanations (see "Evaluation" below).
+
+## Evaluation (Phase 4)
+
+```powershell
+.venv\Scripts\python bakeoff\eval_run.py               # 6 settings x 12 PRs, explanations judged by a second model
+.venv\Scripts\python bakeoff\eval_run.py --only 0,1    # just some settings
+```
+
+9 planted bugs + 3 clean PRs (`eval/answer_key.json`). A separate model (`mimo-v2.6`) judges each explanation against the answer key by answering two yes/no questions; its verdicts are checked against human labels in `eval/judge_labels.json`. Results: `bakeoff/results/eval-*.md`.
 
 ## Fixing a PR (Phase 3)
 

@@ -51,19 +51,29 @@ def main() -> None:
             continue
 
         text, blob_sha = gh.get_file(bug["path"], base)
-        hits = text.count(bug["find"])
-        if hits != 1:
-            print(f"{bug['id']}: the snippet appears {hits} times in {bug['path']} (expected exactly once); skipped")
+        # One find/replace, or a list of "edits" (e.g. a rename across several lines).
+        edits = bug.get("edits") or [{"find": bug["find"], "replace": bug["replace"]}]
+        new_text, problem = text, None
+        for edit in edits:
+            hits = new_text.count(edit["find"])
+            if hits != 1:
+                problem = f"a snippet appears {hits} times in {bug['path']} (expected exactly once)"
+                break
+            new_text = new_text.replace(edit["find"], edit["replace"], 1)
+        if problem:
+            print(f"{bug['id']}: {problem}; skipped")
             continue
-        line = text[: text.index(bug["find"])].count("\n") + 1 + bug.get("bug_line_offset", 0)
+        # Clean PRs (nothing wrong) have no bug line: any comment on them is a false alarm.
+        line = None if bug.get("clean") else (
+            text[: text.index(edits[0]["find"])].count("\n") + 1 + bug.get("bug_line_offset", 0))
 
         if not gh.branch_exists(bug["branch"]):
             gh.create_branch(bug["branch"], base_sha)
-        gh.put_file(bug["path"], bug["branch"], text.replace(bug["find"], bug["replace"], 1), blob_sha, bug["commit_message"])
+        gh.put_file(bug["path"], bug["branch"], new_text, blob_sha, bug["commit_message"])
         pr = gh.create_pull(bug["title"], bug["body"], head=bug["branch"], base=base)
 
         key.append({"id": bug["id"], "pr": pr["number"], "path": bug["path"], "line": line,
-                    "category": bug["category"], "branch": bug["branch"]})
+                    "category": bug["category"], "branch": bug["branch"], "eval": bug.get("eval", True)})
         KEY.write_text(json.dumps(key, indent=2) + "\n", encoding="utf-8")
         print(f"{bug['id']}: PR #{pr['number']} {pr['html_url']}  (bug at {bug['path']}:{line})")
 

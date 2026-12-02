@@ -13,7 +13,9 @@
     python -m prbot fix 4 --apply     commit that proposed fix to the PR's branch
     python -m prbot activity          the activity log for the last 24 hours
 
-Reviews include related code from the index when it exists; add --no-rag to leave it out.
+Reviews leave out related code by default: on the 12-PR eval set, related code halved the number
+of correct explanations (bakeoff/results/eval-2026-12-02_0948.md). Add --rag to include it.
+The chat's search_code tool uses the code index whenever it exists.
 """
 
 from __future__ import annotations
@@ -98,7 +100,7 @@ def cmd_search(args: argparse.Namespace) -> None:
 def cmd_show_prompt(args: argparse.Namespace) -> None:
     s = load_settings(require_github=False)
     gh = GitHub(s.github_repo, s.github_token)
-    retriever = make_retriever(s, not args.no_rag)
+    retriever = make_retriever(s, args.rag)
     pr = gh.pull(args.number)
     for fd in parse_diff(gh.pull_diff(args.number)):
         context, names = retriever.context_for(fd) if retriever else ("", [])
@@ -115,7 +117,7 @@ def cmd_review(args: argparse.Namespace) -> None:
     model = args.model or s.model
     gh = GitHub(s.github_repo, s.github_token)
     llm = Ollama(s.ollama_url, model, s.num_ctx)
-    retriever = make_retriever(s, not args.no_rag)
+    retriever = make_retriever(s, args.rag)
     if not args.post:
         print_review(review_pull(gh, llm, args.number, keep_nits=args.keep_nits, retriever=retriever,
                                  think=args.think), model)
@@ -135,7 +137,7 @@ def cmd_watch(args: argparse.Namespace) -> None:
     gh = GitHub(s.github_repo, s.github_token)
     llm = Ollama(s.ollama_url, model, s.num_ctx)
     store = Store(DB_PATH)
-    retriever = make_retriever(s, not args.no_rag)
+    retriever = make_retriever(s, args.rag)
     llm.capabilities()  # stops right away if the model isn't downloaded
     mode = "posting reviews" if args.post else "dry run, nothing is posted"
 
@@ -173,12 +175,12 @@ def cmd_ask(args: argparse.Namespace) -> None:
     store = Store(DB_PATH)
     gh = GitHub(s.github_repo, s.github_token)
     llm = Ollama(s.ollama_url, model, s.num_ctx)
-    retriever = make_retriever(s, not args.no_rag)
+    index = make_retriever(s, not args.no_rag)  # for search_code only; reviews don't use related code (D14)
     day_ago = (datetime.now(timezone.utc) - timedelta(hours=24)).isoformat(timespec="seconds")
     previous = store.get_state("last_chat_visit", day_ago)
     tools = Tools(store, gh,
-                  lambda n, post: run_review_job(gh, llm, store, n, post=post, source="chat", retriever=retriever),
-                  previous, search=retriever.index.search if retriever else None,
+                  lambda n, post: run_review_job(gh, llm, store, n, post=post, source="chat"),
+                  previous, search=index.index.search if index else None,
                   propose=lambda n: fixer.propose(gh, llm, store, n))
     for step in Agent(llm, tools, s.github_repo, previous).run([], args.question):
         if isinstance(step, ToolStep):
@@ -237,7 +239,7 @@ def main(argv: list[str] | None = None) -> None:
 
     show = sub.add_parser("show-prompt", help="print what the model would see for a PR (no model call)")
     show.add_argument("number", type=int)
-    show.add_argument("--no-rag", action="store_true", help="leave out related code")
+    show.add_argument("--rag", action="store_true", help="include related code from the index")
     show.set_defaults(run=cmd_show_prompt)
 
     review = sub.add_parser("review", help="review a PR with the local model")
@@ -245,8 +247,8 @@ def main(argv: list[str] | None = None) -> None:
     review.add_argument("--post", action="store_true", help="post the review on GitHub")
     review.add_argument("--model", help=model_help)
     review.add_argument("--keep-nits", action="store_true", help="keep 'nit' and 'style' comments")
-    review.add_argument("--no-rag", action="store_true", help="leave out related code")
-    review.add_argument("--think", action="store_true", help="let the model reason first (better explanations, ~6x slower)")
+    review.add_argument("--rag", action="store_true", help="include related code from the index (worse on our eval set)")
+    review.add_argument("--think", action="store_true", help="let the model reason first (fewer false alarms, ~6x slower)")
     review.set_defaults(run=cmd_review)
 
     watcher = sub.add_parser("watch", help="away mode: review every new PR or commit")
@@ -254,20 +256,20 @@ def main(argv: list[str] | None = None) -> None:
     watcher.add_argument("--interval", type=int, default=60, help="seconds between checks (default 60)")
     watcher.add_argument("--once", action="store_true", help="check once and exit")
     watcher.add_argument("--model", help=model_help)
-    watcher.add_argument("--no-rag", action="store_true", help="leave out related code")
-    watcher.add_argument("--think", action="store_true", help="let the model reason first (better explanations, ~6x slower)")
+    watcher.add_argument("--rag", action="store_true", help="include related code from the index (worse on our eval set)")
+    watcher.add_argument("--think", action="store_true", help="let the model reason first (fewer false alarms, ~6x slower)")
     watcher.set_defaults(run=cmd_watch)
 
     chat = sub.add_parser("chat", help="open the chat page")
     chat.add_argument("--port", type=int, default=7860)
     chat.add_argument("--model", help=model_help)
-    chat.add_argument("--no-rag", action="store_true", help="no related code and no code search")
+    chat.add_argument("--no-rag", action="store_true", help="don't use the code index (no search_code)")
     chat.set_defaults(run=cmd_chat)
 
     ask = sub.add_parser("ask", help="ask the chatbot one question from the terminal")
     ask.add_argument("question")
     ask.add_argument("--model", help=model_help)
-    ask.add_argument("--no-rag", action="store_true", help="no related code and no code search")
+    ask.add_argument("--no-rag", action="store_true", help="don't use the code index (no search_code)")
     ask.set_defaults(run=cmd_ask)
 
     fix = sub.add_parser("fix", help="propose a fix for a PR's findings, or commit the proposed fix")

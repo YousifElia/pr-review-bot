@@ -53,7 +53,8 @@ def main() -> None:
     index = CodeIndex(INDEX_PATH, OllamaEmbedder(s.ollama_url, s.embed_model))
     if index.count() == 0:
         sys.exit("No code index yet. Run: python -m prbot index")
-    bugs = json.loads((ROOT / "eval" / "answer_key.json").read_text(encoding="utf-8"))
+    key = json.loads((ROOT / "eval" / "answer_key.json").read_text(encoding="utf-8"))
+    bugs = [b for b in key if b.get("eval", True) and b["line"] is not None]  # planted bugs only
 
     summary, details = [], []
     for label, mode, budget, think in CONFIGS:

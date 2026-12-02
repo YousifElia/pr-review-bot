@@ -1,0 +1,10 @@
+[
+  {"id": "auth-same-scheme-redirect", "comment_starts": "The change incorrectly strips Authorization headers on same-scheme redirects", "human": "wrong", "note": "Says the change strips the header and breaks redirects; it actually keeps it and leaks credentials."},
+  {"id": "case-sensitive-header-lookup", "comment_starts": "This change breaks the case-insensitive lookup guarantee", "human": "correct", "note": "Names the lowercase storage and the broken lookups."},
+  {"id": "shared-session-settings", "comment_starts": "Modifying the session setting directly breaks encapsulation", "human": "partial", "note": "Right change, vague consequence; never says request settings leak into the session."},
+  {"id": "single-timeout-ignores-reads", "comment_starts": "Setting read=None will cause urllib3 to use its default timeout", "human": "wrong", "note": "Invents a 5 s urllib3 default; the real problem is no read limit at all."},
+  {"id": "netrc-host-from-netloc", "comment_starts": "Using `ri.netloc.split(':')[0]` preserves the original casing", "human": "wrong", "note": "Endorses the PR's casing story; misses the credential leak to another host."},
+  {"id": "http-500-not-raised", "comment_starts": "The condition `500 < self.status_code < 600` incorrectly excludes status code 500", "human": "correct", "note": ""},
+  {"id": "session-close-leaks-connections", "comment_starts": "Clearing adapters after closing them is redundant", "human": "wrong", "note": "Misreads the change; the adapters are no longer closed at all."},
+  {"id": "iter-slices-skips-characters", "comment_starts": "The change adds an extra character to the position increment", "human": "correct", "note": ""}
+]

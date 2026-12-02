@@ -29,7 +29,8 @@ Two ground rules:
 - Phase 0 done: tools installed; bake-off run on all 4 models (`bakeoff/results/SUMMARY.md`); `qwen3.5:4b` chosen.
 - Phase 1 done: demo PRs #1–#3 with planted bugs; first review posted on PR #2.
 - Phase 2 done: watcher, activity log, chat page with tools and a welcome-back summary; the posting run reviewed PRs #1, #3 and the new PR #4 while "away" (Tue 21:49).
-- Phase 3 done: code index, focused retrieval in reviews, `search_code` in chat, the RAG experiment (`bakeoff/results/rag-2026-12-01_2222.md`), and "fix PR #N" (proposal with a diff; commit only when a person types `apply`; one-click suggested changes when they parse). Still to do: a live `apply` on a dedicated demo PR (not an eval PR) for screenshots.
+- Phase 3 done: code index, focused retrieval in reviews, `search_code` in chat, the RAG experiment (`bakeoff/results/rag-2026-12-01_2222.md`), and "fix PR #N" (proposal with a diff; commit only when a person types `apply`; one-click suggested changes when they parse). Live fix done on demo-only PR #5 (Wed 08:59): proposed → `apply` → committed → re-reviewed.
+- Phase 4 done (Wed Dec 2): eval set of 9 planted bugs + 3 clean PRs; judge checked against human labels (10/10); 6 settings compared (`bakeoff/results/eval-2026-12-02_0948.md`). Result: reviews now skip related code (8/9 explained vs 4/9). Screenshot checklist: `docs/SCREENSHOTS.md`. Next: Phase 5 slides (Sun), Phase 6 report upgrades.
 
 ## Timeline
 

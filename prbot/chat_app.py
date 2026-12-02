@@ -87,7 +87,8 @@ def build(settings: Settings, model: str | None = None, use_rag: bool = True) ->
 
     def make_agent(previous_visit: str) -> Agent:
         def review_job(number: int, post: bool):
-            return run_review_job(gh, llm, store, number, post=post, source="chat", retriever=retriever)
+            # Reviews leave out related code (D14); the index still powers search_code below.
+            return run_review_job(gh, llm, store, number, post=post, source="chat")
         tools = Tools(store, gh, review_job, previous_visit, search=retriever.index.search if retriever else None,
                       propose=lambda number: fixer.propose(gh, llm, store, number))
         return Agent(llm, tools, settings.github_repo, previous_visit)
