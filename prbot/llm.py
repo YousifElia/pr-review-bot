@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+import json
+from dataclasses import dataclass, field
 
 import httpx
 
@@ -15,6 +16,8 @@ class ChatResult:
     output_tokens: int
     seconds: float  # total time for this call, not counting loading the model
     tokens_per_second: float | None
+    tool_calls: list[dict] = field(default_factory=list)  # [{"name": ..., "arguments": {...}}]
+    message: dict = field(default_factory=dict)  # the raw assistant message, sent back with tool results
 
 
 class Ollama:
@@ -35,7 +38,7 @@ class Ollama:
         return self._capabilities
 
     def chat(self, messages: list[dict], schema: dict | None = None, think: bool = False,
-             temperature: float = 0.0) -> ChatResult:
+             temperature: float = 0.0, tools: list[dict] | None = None) -> ChatResult:
         body: dict = {
             "model": self.model,
             "messages": messages,
@@ -46,6 +49,8 @@ class Ollama:
         }
         if schema is not None:
             body["format"] = schema  # Ollama compiles this into a grammar (constrained decoding)
+        if tools:
+            body["tools"] = tools  # the model may answer with tool calls instead of text
         if "thinking" in self.capabilities():
             body["think"] = think  # thinking models: say explicitly whether to think
         r = self._http.post("/api/chat", json=body)
@@ -55,6 +60,18 @@ class Ollama:
         message = data.get("message", {})
         output_tokens = data.get("eval_count") or 0
         generating_s = (data.get("eval_duration") or 0) / 1e9
+
+        calls = []
+        for call in message.get("tool_calls") or []:
+            fn = call.get("function", {})
+            args = fn.get("arguments") or {}
+            if isinstance(args, str):  # some models send the arguments as a JSON string
+                try:
+                    args = json.loads(args)
+                except json.JSONDecodeError:
+                    args = {}
+            calls.append({"name": fn.get("name", ""), "arguments": args})
+
         return ChatResult(
             content=message.get("content", ""),
             thinking=message.get("thinking") or "",
@@ -62,4 +79,6 @@ class Ollama:
             output_tokens=output_tokens,
             seconds=((data.get("total_duration") or 0) - (data.get("load_duration") or 0)) / 1e9,
             tokens_per_second=output_tokens / generating_s if generating_s else None,
+            tool_calls=calls,
+            message=message,
         )

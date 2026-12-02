@@ -13,6 +13,8 @@ from pathlib import Path
 from dotenv import load_dotenv
 
 ROOT = Path(__file__).resolve().parents[1]
+DATA_DIR = ROOT / "data"  # git-ignored: the SQLite database and the local copy of the demo repo
+DB_PATH = DATA_DIR / "prbot.sqlite"
 
 
 @dataclass(frozen=True)
@@ -33,7 +35,7 @@ def load_settings(require_github: bool = True) -> Settings:
     return Settings(
         github_repo=repo,
         ollama_url=os.getenv("OLLAMA_URL", "http://localhost:11434").rstrip("/"),
-        model=os.getenv("REVIEW_MODEL", "qwen3:8b"),
+        model=os.getenv("REVIEW_MODEL", "qwen3.5:4b"),  # bake-off leader so far (DECISIONS.md D4)
         num_ctx=int(os.getenv("REVIEW_NUM_CTX", "8192")),
         github_token=token,
     )

@@ -43,6 +43,24 @@ class GitHub:
     def open_pulls(self) -> list[dict]:
         return self._send("GET", f"/repos/{self.repo}/pulls", params={"state": "open", "per_page": 100}).json()
 
+    def open_pulls_if_changed(self, etag: str | None) -> tuple[list[dict] | None, str | None]:
+        """Open PRs, or None if nothing changed since `etag`.
+
+        GitHub tags every answer with an ETag. Sending it back as If-None-Match gets
+        "304 Not Modified" when nothing changed, and 304s don't count against the rate limit.
+        """
+        headers = {"If-None-Match": etag} if etag else {}
+        r = self._http.get(f"/repos/{self.repo}/pulls", params={"state": "open", "per_page": 100}, headers=headers)
+        if r.status_code == 304:
+            return None, etag
+        if r.status_code >= 400:
+            raise GitHubError(f"GitHub GET /repos/{self.repo}/pulls -> HTTP {r.status_code}: {r.text[:500]}")
+        return r.json(), r.headers.get("etag")
+
+    def reviews(self, number: int) -> list[dict]:
+        """Reviews already posted on a PR (by anyone)."""
+        return self._send("GET", f"/repos/{self.repo}/pulls/{number}/reviews", params={"per_page": 100}).json()
+
     def create_pull(self, title: str, body: str, head: str, base: str) -> dict:
         payload = {"title": title, "body": body, "head": head, "base": base}
         return self._send("POST", f"/repos/{self.repo}/pulls", json=payload).json()

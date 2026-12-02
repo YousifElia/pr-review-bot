@@ -191,8 +191,8 @@ def review_file(llm: Ollama, pr: dict, fd: FileDiff, keep_nits: bool = False) ->
 
 
 def review_pull(gh: GitHub, llm: Ollama, number: int, keep_nits: bool = False,
-                extensions: tuple[str, ...] = (".py",)) -> PullReview:
-    pr = gh.pull(number)
+                extensions: tuple[str, ...] = (".py",), pr: dict | None = None) -> PullReview:
+    pr = pr or gh.pull(number)  # the watcher already has the PR from its list
     diff_text = gh.pull_diff(number)
     reviewable = parse_diff(diff_text, extensions)
     reviewed_paths = {fd.path for fd in reviewable}

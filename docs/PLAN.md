@@ -24,6 +24,12 @@ Two ground rules:
 - **The bot asks before it pushes code.** While you're away it only *suggests* fixes (GitHub suggested changes). In chat, "fix PR #14" shows the diff and commits only after you say yes. Small models write wrong fixes often enough that unattended pushes are a real risk.
 - **Public repos: read, don't write.** The chatbot can review any public PR in chat, but it posts only to our demo repo: a copy of `psf/requests` where we open PRs containing bugs we planted. Because we know where every planted bug is, those PRs are also the eval set.
 
+## Status (Tue Dec 1, 20:20)
+
+- Phase 0 done: tools installed; bake-off run on all 4 models (`bakeoff/results/SUMMARY.md`); `qwen3.5:4b` chosen.
+- Phase 1 done: demo PRs #1–#3 with planted bugs; first review posted on PR #2.
+- Phase 2 done in dry-run mode: watcher, activity log, chat page with tools and a welcome-back summary. Still to do: the posting run for screenshots (`watch --post` plus a new PR), once the model is final.
+
 ## Timeline
 
 | Phase | When | Result |

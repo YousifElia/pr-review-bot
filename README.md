@@ -34,6 +34,18 @@ It watches a repo, reviews new PRs with a local model (Ollama) while you're away
 
 Demo PRs with known bugs are planted by `scripts\seed_demo_prs.py` (bugs listed in `eval/planted_bugs.json`, answer key written to `eval/answer_key.json`). Before committing, run `scripts\check_secrets.py`: it fails if a token is anywhere but `.env`.
 
+## Away mode and the chatbot (Phase 2)
+
+```powershell
+.venv\Scripts\python -m prbot watch            # check GitHub every 60 s; review new PRs and commits (dry run)
+.venv\Scripts\python -m prbot watch --post     # ...and post the reviews on GitHub
+.venv\Scripts\python -m prbot chat             # chat page at http://127.0.0.1:7860
+.venv\Scripts\python -m prbot ask "What did you do while I was away?"   # one question, in the terminal
+.venv\Scripts\python -m prbot activity         # the raw activity log
+```
+
+The watcher and the chat page share `data/prbot.sqlite`. The watcher keeps Windows awake while it runs (closing the lid still sleeps the laptop) and never runs a PR's code. When the chat page opens, it sums up everything since your previous visit.
+
 ## Model bake-off (Phase 0)
 
 ```powershell

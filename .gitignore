@@ -9,3 +9,7 @@ __pycache__/
 
 # Local data (SQLite database, code index): rebuilt on each machine
 data/
+
+# Local tool settings (paths differ per machine) and Gradio's cache
+.claude/
+.gradio/
