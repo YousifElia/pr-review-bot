@@ -48,17 +48,21 @@ def describe_counts(comments: list[dict]) -> str:
 
 
 def run_review_job(gh: GitHub, llm: Ollama, store: Store, number: int, post: bool, source: str,
-                   pr: dict | None = None, keep_nits: bool = False) -> JobResult:
+                   pr: dict | None = None, keep_nits: bool = False, retriever=None, think: bool = False) -> JobResult:
     pr = pr or gh.pull(number)
     head, title = pr["head"]["sha"], pr["title"]
     review_id = store.start_review(number, head, title, llm.model, source)
     store.event("review_started", f'Started reviewing PR #{number} "{title}" (commit {head[:7]}) with {llm.model}',
                 pr=number)
     try:
-        review = review_pull(gh, llm, number, keep_nits=keep_nits, pr=pr)
+        review = review_pull(gh, llm, number, keep_nits=keep_nits, pr=pr, retriever=retriever, think=think)
         url = None
         if post:
-            body, inline = review_payload(review, llm.model)
+            texts: dict[str, str] = {}  # files at the reviewed commit, to check suggestions in place
+            for c in review.comments:
+                if c.suggestion and c.file not in texts:
+                    texts[c.file] = gh.get_file(c.file, review.head_sha)[0]
+            body, inline = review_payload(review, llm.model, texts)
             url = gh.create_review(number, review.head_sha, body, inline).get("html_url")
     except Exception as exc:
         store.fail_review(review_id, str(exc))

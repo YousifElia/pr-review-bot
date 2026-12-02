@@ -46,6 +46,27 @@ Demo PRs with known bugs are planted by `scripts\seed_demo_prs.py` (bugs listed 
 
 The watcher and the chat page share `data/prbot.sqlite`. The watcher keeps Windows awake while it runs (closing the lid still sleeps the laptop) and never runs a PR's code. When the chat page opens, it sums up everything since your previous visit.
 
+## Related code (RAG, Phase 3)
+
+```powershell
+.venv\Scripts\python -m prbot index                   # build the code index from main (about 20 s)
+.venv\Scripts\python -m prbot search "where is the Authorization header removed on redirect"
+.venv\Scripts\python -m prbot review 4 --no-rag       # compare a review without related code
+.venv\Scripts\python -m prbot review 4 --think        # let the model reason first (slower)
+.venv\Scripts\python bakeoff\rag_experiment.py         # all planted PRs, 5 settings, one table
+```
+
+Reviews include focused related code (the changed function, what it calls, what calls it) when the index exists. The chat's `search_code` tool searches the same index.
+
+## Fixing a PR (Phase 3)
+
+```powershell
+.venv\Scripts\python -m prbot fix 4            # propose a fix for the bot's findings on PR #4: shows a diff, changes nothing
+.venv\Scripts\python -m prbot fix 4 --apply    # commit that proposal to the PR's branch
+```
+
+In the chat, "Fix PR #4." shows the same diff; it's committed only when you type `apply`, which the page handles itself (the model can't commit). It refuses if the branch moved since the proposal or the PR comes from a fork.
+
 ## Model bake-off (Phase 0)
 
 ```powershell

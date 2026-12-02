@@ -182,6 +182,10 @@ class Store:
             row = db.execute("SELECT value FROM state WHERE key = ?", (key,)).fetchone()
         return row["value"] if row else default
 
+    def delete_state(self, key: str) -> None:
+        with self._connect() as db:
+            db.execute("DELETE FROM state WHERE key = ?", (key,))
+
     def set_state(self, key: str, value: str) -> None:
         with self._connect() as db:
             db.execute("INSERT INTO state (key, value) VALUES (?, ?) "

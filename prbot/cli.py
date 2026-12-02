@@ -1,5 +1,7 @@
 """Command line.
 
+    python -m prbot index             build or update the code index used for RAG
+    python -m prbot search "query"    search the code index (by meaning, keywords and names)
     python -m prbot show-prompt 3     what the model would see for PR #3 (no model call)
     python -m prbot review 3          review PR #3 and print it; nothing is posted
     python -m prbot review 3 --post   ...post it on GitHub as one review, and log it
@@ -7,25 +9,47 @@
     python -m prbot watch --post      ...and post those reviews on GitHub
     python -m prbot chat              the chat page at http://127.0.0.1:7860
     python -m prbot ask "question"    one question to the chatbot, from the terminal
+    python -m prbot fix 4             propose a fix for the bot's findings on PR #4 (changes nothing)
+    python -m prbot fix 4 --apply     commit that proposed fix to the PR's branch
     python -m prbot activity          the activity log for the last 24 hours
+
+Reviews include related code from the index when it exists; add --no-rag to leave it out.
 """
 
 from __future__ import annotations
 
 import argparse
 import json
+import subprocess
 import sys
+import time
 from datetime import datetime, timedelta, timezone
 
+from . import fixer
 from .agent import Agent, ToolStep, Tools
-from .config import DB_PATH, load_settings
+from .config import DB_PATH, INDEX_PATH, REPO_DIR, Settings, load_settings
 from .diff import parse_diff
 from .github import GitHub
 from .jobs import describe_counts, run_review_job
 from .llm import Ollama
+from .rag import CodeIndex, OllamaEmbedder, Retriever
 from .review import PullReview, build_messages, estimated_tokens, review_pull, review_schema
 from .store import Store, local_time
 from .watcher import watch
+
+
+def open_index(s: Settings) -> CodeIndex:
+    return CodeIndex(INDEX_PATH, OllamaEmbedder(s.ollama_url, s.embed_model))
+
+
+def make_retriever(s: Settings, use_rag: bool) -> Retriever | None:
+    if not use_rag:
+        return None
+    if not INDEX_PATH.exists() or open_index(s).count() == 0:
+        print("No code index yet, so reviews won't include related code. Build it with: python -m prbot index",
+              file=sys.stderr)
+        return None
+    return Retriever(open_index(s))
 
 
 def print_review(review: PullReview, model: str) -> None:
@@ -34,6 +58,7 @@ def print_review(review: PullReview, model: str) -> None:
         speed = f"{f.tokens_per_second:.1f} tok/s" if f.tokens_per_second else "? tok/s"
         print(f"\n{f.path}: {len(f.comments)} comment(s), {f.dropped} nit/style comment(s) dropped, "
               f"{f.seconds:.1f} s, {f.prompt_tokens} prompt tokens, {speed}")
+        print(f"  related code shown: {', '.join(f.context) or 'none'}")
         for c in f.comments:
             print(f"  line {c.line} [{c.severity} / {c.category}] {c.comment}")
             if c.suggestion:
@@ -44,14 +69,43 @@ def print_review(review: PullReview, model: str) -> None:
         print("\nNot reviewed (not Python): " + ", ".join(review.skipped_files))
 
 
+def cmd_index(args: argparse.Namespace) -> None:
+    s = load_settings(require_github=False)
+    if (REPO_DIR / ".git").exists():
+        subprocess.run(["git", "-C", str(REPO_DIR), "pull", "--ff-only", "--quiet"], check=True)
+    else:
+        url = f"https://github.com/{s.github_repo}.git"
+        subprocess.run(["git", "clone", "--depth", "1", "--quiet", url, str(REPO_DIR)], check=True)
+    commit = subprocess.run(["git", "-C", str(REPO_DIR), "rev-parse", "HEAD"],
+                            capture_output=True, text=True, check=True).stdout.strip()
+    index = open_index(s)
+    if index.indexed_commit() == commit and not args.force:
+        print(f"The index is up to date: {index.count()} chunks at commit {commit[:7]}.")
+        return
+    start = time.time()
+    files, chunks = index.build(REPO_DIR, commit)
+    print(f"Indexed {chunks} chunks from {files} files at commit {commit[:7]} in {time.time() - start:.0f} s.")
+
+
+def cmd_search(args: argparse.Namespace) -> None:
+    s = load_settings(require_github=False)
+    if not INDEX_PATH.exists():
+        sys.exit("No code index yet. Run: python -m prbot index")
+    for c in open_index(s).search(args.query, k=args.k):
+        print(f"{c.path}:{c.start}-{c.end}  {c.qualname}")
+
+
 def cmd_show_prompt(args: argparse.Namespace) -> None:
     s = load_settings(require_github=False)
     gh = GitHub(s.github_repo, s.github_token)
+    retriever = make_retriever(s, not args.no_rag)
     pr = gh.pull(args.number)
     for fd in parse_diff(gh.pull_diff(args.number)):
-        messages = build_messages(pr, fd)
+        context, names = retriever.context_for(fd) if retriever else ("", [])
+        messages = build_messages(pr, fd, context)
         allowed = review_schema(fd)["properties"]["comments"]["items"]["properties"]["line"]["enum"]
-        print(f"===== {fd.path}: about {estimated_tokens(messages)} prompt tokens")
+        print(f"===== {fd.path}: about {estimated_tokens(messages)} prompt tokens; "
+              f"related code: {', '.join(names) or 'none'}")
         print(messages[1]["content"])
         print(f"Lines the schema allows: {allowed}\n")
 
@@ -61,13 +115,16 @@ def cmd_review(args: argparse.Namespace) -> None:
     model = args.model or s.model
     gh = GitHub(s.github_repo, s.github_token)
     llm = Ollama(s.ollama_url, model, s.num_ctx)
+    retriever = make_retriever(s, not args.no_rag)
     if not args.post:
-        print_review(review_pull(gh, llm, args.number, keep_nits=args.keep_nits), model)
+        print_review(review_pull(gh, llm, args.number, keep_nits=args.keep_nits, retriever=retriever,
+                                 think=args.think), model)
         print("\nNothing posted. Add --post to post this review on GitHub.")
         return
     if not s.github_token:
         sys.exit("Posting needs GITHUB_TOKEN in .env.")
-    result = run_review_job(gh, llm, Store(DB_PATH), args.number, post=True, source="cli", keep_nits=args.keep_nits)
+    result = run_review_job(gh, llm, Store(DB_PATH), args.number, post=True, source="cli",
+                            keep_nits=args.keep_nits, retriever=retriever, think=args.think)
     print_review(result.review, model)
     print(f"\nPosted: {result.url}")
 
@@ -78,19 +135,23 @@ def cmd_watch(args: argparse.Namespace) -> None:
     gh = GitHub(s.github_repo, s.github_token)
     llm = Ollama(s.ollama_url, model, s.num_ctx)
     store = Store(DB_PATH)
+    retriever = make_retriever(s, not args.no_rag)
     llm.capabilities()  # stops right away if the model isn't downloaded
     mode = "posting reviews" if args.post else "dry run, nothing is posted"
 
     def review(pr: dict) -> None:
         try:
-            result = run_review_job(gh, llm, store, pr["number"], post=args.post, source="watcher", pr=pr)
+            result = run_review_job(gh, llm, store, pr["number"], post=args.post, source="watcher", pr=pr,
+                                    retriever=retriever, think=args.think)
         except Exception as exc:
             print(f"{datetime.now():%H:%M} PR #{pr['number']}: review failed: {exc}", flush=True)
             raise
         where = f" -> {result.url}" if result.url else ""
         print(f"{datetime.now():%H:%M} PR #{pr['number']}: {describe_counts(result.comments)}{where}", flush=True)
 
-    print(f"Watching {s.github_repo} every {args.interval} s with {model} ({mode}). Press Ctrl+C to stop.", flush=True)
+    rag = "with related code" if retriever else "without related code"
+    print(f"Watching {s.github_repo} every {args.interval} s with {model}, {rag} ({mode}). Press Ctrl+C to stop.",
+          flush=True)
     try:
         watch(gh, store, review, interval=args.interval, once=args.once, describe=f" with {model} ({mode})",
               log=lambda msg: print(f"{datetime.now():%H:%M} {msg}", flush=True), posting=args.post)
@@ -101,7 +162,7 @@ def cmd_watch(args: argparse.Namespace) -> None:
 def cmd_chat(args: argparse.Namespace) -> None:
     from .chat_app import run_chat  # Gradio is slow to import, so only load it for this command
 
-    run_chat(port=args.port, model=args.model)
+    run_chat(port=args.port, model=args.model, use_rag=not args.no_rag)
 
 
 def cmd_ask(args: argparse.Namespace) -> None:
@@ -112,15 +173,41 @@ def cmd_ask(args: argparse.Namespace) -> None:
     store = Store(DB_PATH)
     gh = GitHub(s.github_repo, s.github_token)
     llm = Ollama(s.ollama_url, model, s.num_ctx)
+    retriever = make_retriever(s, not args.no_rag)
     day_ago = (datetime.now(timezone.utc) - timedelta(hours=24)).isoformat(timespec="seconds")
     previous = store.get_state("last_chat_visit", day_ago)
-    tools = Tools(store, gh, lambda n, post: run_review_job(gh, llm, store, n, post=post, source="chat"), previous)
+    tools = Tools(store, gh,
+                  lambda n, post: run_review_job(gh, llm, store, n, post=post, source="chat", retriever=retriever),
+                  previous, search=retriever.index.search if retriever else None,
+                  propose=lambda n: fixer.propose(gh, llm, store, n))
     for step in Agent(llm, tools, s.github_repo, previous).run([], args.question):
         if isinstance(step, ToolStep):
             arguments = ", ".join(f"{k}={v!r}" for k, v in step.arguments.items())
             print(f"[tool] {step.name}({arguments}) -> {json.dumps(step.result, default=str)[:400]}")
         else:
             print(step.text)
+
+
+def cmd_fix(args: argparse.Namespace) -> None:
+    s = load_settings()
+    gh = GitHub(s.github_repo, s.github_token)
+    store = Store(DB_PATH)
+    if args.apply:
+        result = fixer.apply(gh, store, args.number)
+        if "error" in result:
+            sys.exit(f"Nothing was committed: {result['error']}.")
+        print("Committed:\n" + "\n".join(result["commits"]))
+        return
+    llm = Ollama(s.ollama_url, args.model or s.model, s.num_ctx)
+    result = fixer.propose(gh, llm, store, args.number, think=not args.no_think)
+    if "error" in result:
+        sys.exit(result["error"])
+    for f in result["fixes"]:
+        status = "ok" if f["ok"] else f["reason"]
+        print(f"{f['path']} line {f['line']}: {f['explanation']}  [{status}]")
+    print("\n" + (result["diff"] or "(no usable fix)"))
+    if result["diff"]:
+        print(f"Nothing has changed on GitHub. To commit this to the PR branch: python -m prbot fix {args.number} --apply")
 
 
 def cmd_activity(args: argparse.Namespace) -> None:
@@ -137,34 +224,58 @@ def main(argv: list[str] | None = None) -> None:
         sys.stdout.reconfigure(encoding="utf-8")  # Windows consoles default to a legacy code page
     parser = argparse.ArgumentParser(prog="python -m prbot", description="Local AI code reviewer for GitHub pull requests.")
     sub = parser.add_subparsers(dest="command", required=True)
+    model_help = "Ollama model (default: REVIEW_MODEL in .env, else qwen3.5:4b)"
+
+    index = sub.add_parser("index", help="build or update the code index used for RAG")
+    index.add_argument("--force", action="store_true", help="rebuild even if the index is up to date")
+    index.set_defaults(run=cmd_index)
+
+    search = sub.add_parser("search", help="search the code index")
+    search.add_argument("query")
+    search.add_argument("-k", type=int, default=5, help="number of results (default 5)")
+    search.set_defaults(run=cmd_search)
 
     show = sub.add_parser("show-prompt", help="print what the model would see for a PR (no model call)")
     show.add_argument("number", type=int)
+    show.add_argument("--no-rag", action="store_true", help="leave out related code")
     show.set_defaults(run=cmd_show_prompt)
 
     review = sub.add_parser("review", help="review a PR with the local model")
     review.add_argument("number", type=int)
     review.add_argument("--post", action="store_true", help="post the review on GitHub")
-    review.add_argument("--model", help="Ollama model (default: REVIEW_MODEL in .env, else qwen3:8b)")
+    review.add_argument("--model", help=model_help)
     review.add_argument("--keep-nits", action="store_true", help="keep 'nit' and 'style' comments")
+    review.add_argument("--no-rag", action="store_true", help="leave out related code")
+    review.add_argument("--think", action="store_true", help="let the model reason first (better explanations, ~6x slower)")
     review.set_defaults(run=cmd_review)
 
     watcher = sub.add_parser("watch", help="away mode: review every new PR or commit")
     watcher.add_argument("--post", action="store_true", help="post the reviews on GitHub (default: dry run)")
     watcher.add_argument("--interval", type=int, default=60, help="seconds between checks (default 60)")
     watcher.add_argument("--once", action="store_true", help="check once and exit")
-    watcher.add_argument("--model", help="Ollama model (default: REVIEW_MODEL in .env, else qwen3:8b)")
+    watcher.add_argument("--model", help=model_help)
+    watcher.add_argument("--no-rag", action="store_true", help="leave out related code")
+    watcher.add_argument("--think", action="store_true", help="let the model reason first (better explanations, ~6x slower)")
     watcher.set_defaults(run=cmd_watch)
 
     chat = sub.add_parser("chat", help="open the chat page")
     chat.add_argument("--port", type=int, default=7860)
-    chat.add_argument("--model", help="Ollama model (default: REVIEW_MODEL in .env, else qwen3:8b)")
+    chat.add_argument("--model", help=model_help)
+    chat.add_argument("--no-rag", action="store_true", help="no related code and no code search")
     chat.set_defaults(run=cmd_chat)
 
     ask = sub.add_parser("ask", help="ask the chatbot one question from the terminal")
     ask.add_argument("question")
-    ask.add_argument("--model", help="Ollama model (default: REVIEW_MODEL in .env, else qwen3:8b)")
+    ask.add_argument("--model", help=model_help)
+    ask.add_argument("--no-rag", action="store_true", help="no related code and no code search")
     ask.set_defaults(run=cmd_ask)
+
+    fix = sub.add_parser("fix", help="propose a fix for a PR's findings, or commit the proposed fix")
+    fix.add_argument("number", type=int)
+    fix.add_argument("--apply", action="store_true", help="commit the proposed fix to the PR's branch")
+    fix.add_argument("--model", help=model_help)
+    fix.add_argument("--no-think", action="store_true", help="skip the reasoning step (faster, worse fixes)")
+    fix.set_defaults(run=cmd_fix)
 
     activity = sub.add_parser("activity", help="print the activity log")
     activity.add_argument("--hours", type=int, default=24)

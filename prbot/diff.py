@@ -16,6 +16,7 @@ class DiffLine:
     kind: str  # "+" added, "-" removed, " " unchanged
     text: str
     new_line: int | None  # line number in the new file; None for removed lines
+    old_line: int | None = None  # line number in the old file (main); None for added lines
 
 
 @dataclass
@@ -56,9 +57,9 @@ def parse_diff(diff_text: str, extensions: tuple[str, ...] = (".py",)) -> list[F
                 if ln.is_added:
                     lines.append(DiffLine("+", text, ln.target_line_no))
                 elif ln.is_removed:
-                    lines.append(DiffLine("-", text, None))
+                    lines.append(DiffLine("-", text, None, ln.source_line_no))
                 elif ln.is_context:
-                    lines.append(DiffLine(" ", text, ln.target_line_no))
+                    lines.append(DiffLine(" ", text, ln.target_line_no, ln.source_line_no))
                 # "\ No newline at end of file" markers are none of these: skip them
             hunks.append(Hunk(hunk.section_header.strip(), lines))
         if any(h.lines for h in hunks):

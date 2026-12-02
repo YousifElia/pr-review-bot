@@ -30,13 +30,14 @@ Rules:
 - Look for real problems that the added lines (+) introduce: bugs, security holes, broken promises made by docstrings or nearby code, performance traps.
 - Removed lines (-) show what the code did before. Use them to understand the change; you cannot comment on them.
 - Lines starting with '@@' show the nearest function or class definition above that part of the file.
+- Related code from the repository's main branch may come before the diff. Use it to understand what the changed code is supposed to do and how it is used; you can only comment on lines of the diff.
 - Ignore style, naming and formatting.
 - Every comment must use a line number from the left column of the diff.
 - If the change is correct, answer {"comments": []}. An empty review is the right answer when nothing is wrong.
 - Each comment says what is wrong, why it matters, and how to fix it, in at most three sentences.
 
 Answer with JSON only, in this shape:
-{"comments": [{"file": ..., "line": ..., "comment": ..., "category": ..., "severity": ..., "suggestion": optional replacement code}]}"""
+{"comments": [{"file": ..., "line": ..., "comment": ..., "category": ..., "severity": ..., "suggestion": optional replacement code for that line (Python code only, no prose)}]}"""
 
 
 class Comment(BaseModel):
@@ -82,11 +83,14 @@ def review_schema(fd: FileDiff) -> dict:
     }
 
 
-def build_messages(pr: dict, fd: FileDiff) -> list[dict]:
+def build_messages(pr: dict, fd: FileDiff, context: str = "") -> list[dict]:
     description = (pr.get("body") or "(no description)").strip()[:2000]
+    related = (f"Related code from the repository's main branch (for reference; you can only comment on the diff):\n"
+               f"{context}\n\n" if context else "")
     user = (
         f"Pull request #{pr['number']}: {pr['title']}\n"
         f"Description: {description}\n\n"
+        f"{related}"
         f"File: {fd.path}\n"
         "Diff (new-file line numbers on the left; '+' added, '-' removed, ' ' unchanged):\n"
         f"{render(fd)}\n"
@@ -125,6 +129,7 @@ class FileResult:
     output_tokens: int
     tokens_per_second: float | None
     warnings: list[str] = field(default_factory=list)
+    context: list[str] = field(default_factory=list)  # names of the related code chunks the model saw
 
 
 @dataclass
@@ -144,18 +149,21 @@ class PullReview:
         return sum(f.seconds for f in self.files)
 
 
-def review_file(llm: Ollama, pr: dict, fd: FileDiff, keep_nits: bool = False) -> FileResult:
+def review_file(llm: Ollama, pr: dict, fd: FileDiff, keep_nits: bool = False, retriever=None,
+                think: bool = False) -> FileResult:
+    context, context_names = retriever.context_for(fd) if retriever else ("", [])
     budget = llm.num_ctx - RESERVED_FOR_ANSWER
+    diff_budget = budget - int(len(context) / CHARS_PER_TOKEN)  # related code takes its share first
     kept: list[Comment] = []
     warnings: list[str] = []
     dropped = prompt_tokens = output_tokens = 0
     seconds = 0.0
     speeds: list[float] = []
-    for part in split_to_fit(fd, budget, pr):
-        messages = build_messages(pr, part)
+    for part in split_to_fit(fd, diff_budget, pr):
+        messages = build_messages(pr, part, context)
         if estimated_tokens(messages) > budget:
             warnings.append("one hunk is bigger than the context window; Ollama will cut the start of the prompt")
-        result = llm.chat(messages, schema=review_schema(part))
+        result = llm.chat(messages, schema=review_schema(part), think=think)
         allowed = set(part.commentable_lines)
         for c in FileReview.model_validate_json(result.content).comments:
             if c.file != fd.path or c.line not in allowed:  # impossible if the grammar held; checked anyway
@@ -187,15 +195,17 @@ def review_file(llm: Ollama, pr: dict, fd: FileDiff, keep_nits: bool = False) ->
         output_tokens=output_tokens,
         tokens_per_second=sum(speeds) / len(speeds) if speeds else None,
         warnings=warnings,
+        context=context_names,
     )
 
 
 def review_pull(gh: GitHub, llm: Ollama, number: int, keep_nits: bool = False,
-                extensions: tuple[str, ...] = (".py",), pr: dict | None = None) -> PullReview:
+                extensions: tuple[str, ...] = (".py",), pr: dict | None = None, retriever=None,
+                think: bool = False) -> PullReview:
     pr = pr or gh.pull(number)  # the watcher already has the PR from its list
     diff_text = gh.pull_diff(number)
     reviewable = parse_diff(diff_text, extensions)
     reviewed_paths = {fd.path for fd in reviewable}
     skipped = [fd.path for fd in parse_diff(diff_text, extensions=()) if fd.path not in reviewed_paths]
-    files = [review_file(llm, pr, fd, keep_nits) for fd in reviewable]
+    files = [review_file(llm, pr, fd, keep_nits, retriever, think) for fd in reviewable]
     return PullReview(number=number, title=pr["title"], head_sha=pr["head"]["sha"], files=files, skipped_files=skipped)

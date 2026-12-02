@@ -40,6 +40,23 @@ TOOL_SPECS = [
         "parameters": {"type": "object", "properties": {}, "required": []},
     }},
     {"type": "function", "function": {
+        "name": "search_code",
+        "description": "Search the repository's code (main branch) by meaning, keywords and names, e.g. "
+                       "'where is the Authorization header removed on redirect' or 'merge_setting'. Returns the "
+                       "best matching functions with file, lines and the start of their code.",
+        "parameters": {"type": "object", "properties": {
+            "query": {"type": "string", "description": "what to look for"},
+        }, "required": ["query"]},
+    }},
+    {"type": "function", "function": {
+        "name": "propose_fix",
+        "description": "Prepare a fix for the problems the bot found in a pull request. Returns a diff and changes "
+                       "nothing on GitHub; it is committed only if the user then types apply.",
+        "parameters": {"type": "object", "properties": {
+            "pr": {"type": "integer", "description": "pull request number"},
+        }, "required": ["pr"]},
+    }},
+    {"type": "function", "function": {
         "name": "review_pull_request",
         "description": "Review a pull request now with the local model. It is posted on GitHub only if post "
                        "is true; set post to true only when the user clearly asks to post.",
@@ -56,7 +73,9 @@ How to answer:
 - Use the tools for every fact about pull requests, reviews and activity. Never invent PR numbers, comments, times or results.
 - For "what happened", "catch me up" or "while I was away", call get_activity with no arguments. Start with everything under needs_attention (security problems or critical/major findings), then summarize the rest briefly. Only reviews with status "posted on GitHub" are on GitHub; for "reviewed, not posted" you have the details (get_review) and can offer to post. If a review has a note instead of comments, say its details are on GitHub.
 - To explain or discuss a finding, call get_review for that PR and mention the file and line.
+- For questions about the code itself (where something is defined, how it works, what calls it), call search_code.
 - review_pull_request with post=true publishes on GitHub. Only do that when the user clearly asks to post.
+- To fix a PR, call propose_fix, summarize what the fix changes, and tell the user to check the diff and type apply to commit it. You cannot commit anything yourself.
 - Be brief: a few bullet points with PR numbers and titles. Times are local.
 
 Now: {now}. The user's previous visit: {last_visit}."""
@@ -88,17 +107,22 @@ def needs_attention(review: dict) -> bool:
 class Tools:
     """Everything the model is allowed to do. Each tool returns plain JSON-able data."""
 
-    def __init__(self, store: Store, gh, review_job: Callable[[int, bool], object] | None, last_visit: str):
+    def __init__(self, store: Store, gh, review_job: Callable[[int, bool], object] | None, last_visit: str,
+                 search: Callable[[str], list] | None = None, propose: Callable[[int], dict] | None = None):
         self.store = store
         self.gh = gh
         self.review_job = review_job
         self.last_visit = last_visit
+        self.search = search  # CodeIndex.search, or None when there's no code index
+        self.propose = propose  # fixer.propose bound to GitHub, the model and the store
 
     def call(self, name: str, arguments: dict) -> dict:
         tools = {
             "get_activity": self.get_activity,
             "get_review": self.get_review,
             "list_pull_requests": self.list_pull_requests,
+            "search_code": self.search_code,
+            "propose_fix": self.propose_fix,
             "review_pull_request": self.review_pull_request,
         }
         if name not in tools:
@@ -158,6 +182,17 @@ class Tools:
                           "commit": p["head"]["sha"][:7],
                           "reviewed": bool(state and state["status"] in ("posted", "reviewed"))})
         return {"open_pull_requests": pulls}
+
+    def search_code(self, query: str) -> dict:
+        if self.search is None:
+            return {"error": "there is no code index yet (run: python -m prbot index)"}
+        return {"results": [{"file": c.path, "lines": f"{c.start}-{c.end}", "name": c.qualname,
+                             "code": "\n".join(c.text.splitlines()[:15])} for c in self.search(query)]}
+
+    def propose_fix(self, pr: int) -> dict:
+        if self.propose is None:
+            return {"error": "fixing isn't available here"}
+        return self.propose(int(pr))  # at most 3 one-line fixes, so the diff stays small
 
     def review_pull_request(self, pr: int, post: bool = False) -> dict:
         return self.review_job(int(pr), bool(post)).summary()

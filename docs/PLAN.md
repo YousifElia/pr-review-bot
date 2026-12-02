@@ -28,7 +28,8 @@ Two ground rules:
 
 - Phase 0 done: tools installed; bake-off run on all 4 models (`bakeoff/results/SUMMARY.md`); `qwen3.5:4b` chosen.
 - Phase 1 done: demo PRs #1–#3 with planted bugs; first review posted on PR #2.
-- Phase 2 done in dry-run mode: watcher, activity log, chat page with tools and a welcome-back summary. Still to do: the posting run for screenshots (`watch --post` plus a new PR), once the model is final.
+- Phase 2 done: watcher, activity log, chat page with tools and a welcome-back summary; the posting run reviewed PRs #1, #3 and the new PR #4 while "away" (Tue 21:49).
+- Phase 3 done: code index, focused retrieval in reviews, `search_code` in chat, the RAG experiment (`bakeoff/results/rag-2026-12-01_2222.md`), and "fix PR #N" (proposal with a diff; commit only when a person types `apply`; one-click suggested changes when they parse). Still to do: a live `apply` on a dedicated demo PR (not an eval PR) for screenshots.
 
 ## Timeline
 
