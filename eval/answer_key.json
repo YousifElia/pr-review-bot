@@ -111,5 +111,284 @@
     "category": "clean",
     "branch": "demo/explain-cert-location",
     "eval": true
+  },
+  {
+    "id": "https-downgrade-keeps-auth",
+    "pr": 14,
+    "path": "src/requests/sessions.py",
+    "line": 184,
+    "category": "security",
+    "branch": "demo/keep-auth-same-host-and-port",
+    "eval": true
+  },
+  {
+    "id": "clean-address-in-network",
+    "pr": 15,
+    "path": "src/requests/utils.py",
+    "line": null,
+    "category": "clean",
+    "branch": "demo/address-in-network-mask-once",
+    "eval": true
+  },
+  {
+    "id": "iter-lines-drops-last-line",
+    "pr": 16,
+    "path": "src/requests/models.py",
+    "line": 1029,
+    "category": "bug",
+    "branch": "demo/iter-lines-dead-code",
+    "eval": true
+  },
+  {
+    "id": "proxy-auth-sent-to-https-hosts",
+    "pr": 17,
+    "path": "src/requests/sessions.py",
+    "line": 363,
+    "category": "security",
+    "branch": "demo/proxy-auth-after-https-redirects",
+    "eval": true
+  },
+  {
+    "id": "clean-bypass-return-bool",
+    "pr": 18,
+    "path": "src/requests/utils.py",
+    "line": null,
+    "category": "clean",
+    "branch": "demo/bypass-return-bool",
+    "eval": true
+  },
+  {
+    "id": "super-len-ignores-position",
+    "pr": 19,
+    "path": "src/requests/utils.py",
+    "line": 228,
+    "category": "bug",
+    "branch": "demo/super-len-full-size",
+    "eval": true
+  },
+  {
+    "id": "see-other-keeps-method",
+    "pr": 20,
+    "path": "src/requests/sessions.py",
+    "line": 379,
+    "category": "bug",
+    "branch": "demo/see-other-only-posts",
+    "eval": true
+  },
+  {
+    "id": "clean-walrus-stream-decode",
+    "pr": 21,
+    "path": "src/requests/utils.py",
+    "line": null,
+    "category": "clean",
+    "branch": "demo/walrus-stream-decode",
+    "eval": true
+  },
+  {
+    "id": "redirect-cookies-wrong-host",
+    "pr": 22,
+    "path": "src/requests/sessions.py",
+    "line": 266,
+    "category": "security",
+    "branch": "demo/redirect-cookies-current-request",
+    "eval": true
+  },
+  {
+    "id": "redirect-body-purge-inverted",
+    "pr": 23,
+    "path": "src/requests/sessions.py",
+    "line": 250,
+    "category": "bug",
+    "branch": "demo/purge-body-on-307-308",
+    "eval": true
+  },
+  {
+    "id": "clean-merge-302-303-rules",
+    "pr": 24,
+    "path": "src/requests/sessions.py",
+    "line": null,
+    "category": "clean",
+    "branch": "demo/merge-redirect-method-rules",
+    "eval": true
+  },
+  {
+    "id": "proxy-auth-kept-on-redirect",
+    "pr": 25,
+    "path": "src/requests/sessions.py",
+    "line": 355,
+    "category": "security",
+    "branch": "demo/keep-caller-proxy-auth",
+    "eval": true
+  },
+  {
+    "id": "mount-order-ignored",
+    "pr": 26,
+    "path": "src/requests/sessions.py",
+    "line": 893,
+    "category": "bug",
+    "branch": "demo/simpler-mount",
+    "eval": true
+  },
+  {
+    "id": "clean-rename-hook-result",
+    "pr": 27,
+    "path": "src/requests/hooks.py",
+    "line": null,
+    "category": "clean",
+    "branch": "demo/rename-hook-result",
+    "eval": true
+  },
+  {
+    "id": "location-header-means-redirect",
+    "pr": 28,
+    "path": "src/requests/models.py",
+    "line": 881,
+    "category": "bug",
+    "branch": "demo/location-means-redirect",
+    "eval": true
+  },
+  {
+    "id": "cookie-header-kept-on-redirect",
+    "pr": 29,
+    "path": "src/requests/sessions.py",
+    "line": 261,
+    "category": "security",
+    "branch": "demo/keep-explicit-cookie-header",
+    "eval": true
+  },
+  {
+    "id": "clean-auth-from-url-none-check",
+    "pr": 30,
+    "path": "src/requests/utils.py",
+    "line": null,
+    "category": "clean",
+    "branch": "demo/auth-from-url-none-check",
+    "eval": true
+  },
+  {
+    "id": "hook-error-responses-ignored",
+    "pr": 31,
+    "path": "src/requests/hooks.py",
+    "line": 46,
+    "category": "bug",
+    "branch": "demo/hook-truthiness",
+    "eval": true
+  },
+  {
+    "id": "none-params-sent-as-text",
+    "pr": 32,
+    "path": "src/requests/models.py",
+    "line": 171,
+    "category": "bug",
+    "branch": "demo/flatten-encode-params",
+    "eval": true
+  },
+  {
+    "id": "clean-rename-close-loop",
+    "pr": 33,
+    "path": "src/requests/sessions.py",
+    "line": null,
+    "category": "clean",
+    "branch": "demo/rename-close-loop-var",
+    "eval": true
+  },
+  {
+    "id": "proxy-request-line-keeps-credentials",
+    "pr": 34,
+    "path": "src/requests/adapters.py",
+    "line": 594,
+    "category": "security",
+    "branch": "demo/reuse-prepared-url-for-proxies",
+    "eval": true
+  },
+  {
+    "id": "api-request-leaks-session",
+    "pr": 35,
+    "path": "src/requests/api.py",
+    "line": 69,
+    "category": "bug",
+    "branch": "demo/keep-session-open-for-streams",
+    "eval": true
+  },
+  {
+    "id": "clean-netmask-parentheses",
+    "pr": 36,
+    "path": "src/requests/utils.py",
+    "line": null,
+    "category": "clean",
+    "branch": "demo/netmask-explicit-precedence",
+    "eval": true
+  },
+  {
+    "id": "no-proxy-suffix-match",
+    "pr": 37,
+    "path": "src/requests/utils.py",
+    "line": 856,
+    "category": "bug",
+    "branch": "demo/simpler-no-proxy-match",
+    "eval": true
+  },
+  {
+    "id": "digest-cnonce-predictable",
+    "pr": 38,
+    "path": "src/requests/auth.py",
+    "line": 234,
+    "category": "security",
+    "branch": "demo/reproducible-digest-cnonce",
+    "eval": true
+  },
+  {
+    "id": "clean-rename-pending",
+    "pr": 39,
+    "path": "src/requests/models.py",
+    "line": null,
+    "category": "clean",
+    "branch": "demo/rename-pending-partial-line",
+    "eval": true
+  },
+  {
+    "id": "charset-param-case-sensitive",
+    "pr": 40,
+    "path": "src/requests/utils.py",
+    "line": 565,
+    "category": "bug",
+    "branch": "demo/keep-content-type-param-names",
+    "eval": true
+  },
+  {
+    "id": "clean-select-proxy-next",
+    "pr": 41,
+    "path": "src/requests/utils.py",
+    "line": null,
+    "category": "clean",
+    "branch": "demo/select-proxy-next",
+    "eval": true
+  },
+  {
+    "id": "url-credentials-not-unquoted",
+    "pr": 42,
+    "path": "src/requests/utils.py",
+    "line": 1079,
+    "category": "bug",
+    "branch": "demo/no-double-unquote-url-auth",
+    "eval": true
+  },
+  {
+    "id": "clean-rename-default-ports",
+    "pr": 43,
+    "path": "src/requests/sessions.py",
+    "line": null,
+    "category": "clean",
+    "branch": "demo/rename-default-ports",
+    "eval": true
+  },
+  {
+    "id": "clean-rebuild-auth-comment",
+    "pr": 44,
+    "path": "src/requests/sessions.py",
+    "line": null,
+    "category": "clean",
+    "branch": "demo/rebuild-auth-comment",
+    "eval": true
   }
 ]

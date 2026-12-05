@@ -48,14 +48,16 @@ def describe_counts(comments: list[dict]) -> str:
 
 
 def run_review_job(gh: GitHub, llm: Ollama, store: Store, number: int, post: bool, source: str,
-                   pr: dict | None = None, keep_nits: bool = False, retriever=None, think: bool = False) -> JobResult:
+                   pr: dict | None = None, keep_nits: bool = False, retriever=None, think: bool = False,
+                   security: bool = False) -> JobResult:
     pr = pr or gh.pull(number)
     head, title = pr["head"]["sha"], pr["title"]
     review_id = store.start_review(number, head, title, llm.model, source)
     store.event("review_started", f'Started reviewing PR #{number} "{title}" (commit {head[:7]}) with {llm.model}',
                 pr=number)
     try:
-        review = review_pull(gh, llm, number, keep_nits=keep_nits, pr=pr, retriever=retriever, think=think)
+        review = review_pull(gh, llm, number, keep_nits=keep_nits, pr=pr, retriever=retriever, think=think,
+                             security=security)
         url = None
         if post:
             texts: dict[str, str] = {}  # files at the reviewed commit, to check suggestions in place

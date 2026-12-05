@@ -53,18 +53,23 @@ The watcher and the chat page share `data/prbot.sqlite`. The watcher keeps Windo
 .venv\Scripts\python -m prbot search "where is the Authorization header removed on redirect"
 .venv\Scripts\python -m prbot review 4 --rag          # include related code in a review (off by default)
 .venv\Scripts\python -m prbot review 4 --think        # let the model reason first (slower, fewer false alarms)
+.venv\Scripts\python -m prbot review 4 --security-pass   # reason only on files that touch auth, cookies, proxies, redirects or TLS (also on watch; no gain measured, D51)
 ```
 
-The chat's `search_code` tool uses the index. Reviews leave related code out by default: on the 12-PR eval set it halved the number of correct explanations (see "Evaluation" below).
+The chat's `search_code` tool uses the index. Reviews leave related code out by default: on the 12-PR eval set it halved the number of correct explanations, and on 43 PRs it explained fewer bugs (10 vs 12 of 28) and doubled the false alarms (see "Evaluation" below).
 
-## Evaluation (Phase 4)
+## Evaluation (Phases 4 and 6)
 
 ```powershell
-.venv\Scripts\python bakeoff\eval_run.py               # 6 settings x 12 PRs, explanations judged by a second model
-.venv\Scripts\python bakeoff\eval_run.py --only 0,1    # just some settings
+.venv\Scripts\python bakeoff\eval_run.py               # 8 settings x 43 PRs: ~50 min of reviews, then ~2 h of judging by a second model (keep it plugged in)
+.venv\Scripts\python bakeoff\eval_run.py --only 0,2,7  # just some settings: the default, thinking everywhere, the security pass
+.venv\Scripts\python bakeoff\eval_run.py --resume bakeoff\results\eval-<stamp>.jsonl   # finish a run that stopped (each review is saved as it's done)
+.venv\Scripts\python bakeoff\ci_vs_bot.py bakeoff\results\eval-<stamp>.jsonl   # requests' own CI tests vs the bot, PR by PR
+.venv\Scripts\python bakeoff\labels_to_check.py bakeoff\results\eval-<stamp>.jsonl   # checklist for a person to label (eval\labels_to_check.md)
+.venv\Scripts\python bakeoff\labels_to_check.py --merge eval\labels_to_check.md --by "Your name"   # add those labels, see how the judge did
 ```
 
-9 planted bugs + 3 clean PRs (`eval/answer_key.json`). A separate model (`mimo-v2.6`) judges each explanation against the answer key by answering two yes/no questions; its verdicts are checked against human labels in `eval/judge_labels.json`. Results: `bakeoff/results/eval-*.md`.
+43 PRs (`eval/answer_key.json`): 28 planted bugs, 10 of them security bugs (5 replay real `requests` CVE fixes), and 15 clean PRs. Each change was first checked against `requests`' own tests (the clean ones pass). A separate model (`mimo-v2.6`) judges each explanation against the answer key by answering two yes/no questions; its verdicts are checked against reference labels in `eval/judge_labels.json`. Each label says who wrote it: so far all were written by Claude Code while building, so a person should check them (with `labels_to_check.py`, which hides the judge's verdict) before the numbers count as human-validated. Results: `bakeoff/results/eval-*.md`.
 
 ## Fixing a PR (Phase 3)
 
@@ -74,6 +79,18 @@ The chat's `search_code` tool uses the index. Reviews leave related code out by 
 ```
 
 In the chat, "Fix PR #4." shows the same diff; it's committed only when you type `apply`, which the page handles itself (the model can't commit). It refuses if the branch moved since the proposal or the PR comes from a fork.
+
+## Slides and screenshots (Phase 5)
+
+The deck for Mon Dec 7 is a Claude slides artifact; it downloads as .pptx or PDF for editing. Its pictures are in `docs/screenshots/`, taken by a script so they can be retaken after a change:
+
+```powershell
+.venv\Scripts\python -m pip install playwright             # once; only needed for screenshots
+.venv\Scripts\python scripts\take_screenshots.py github    # GitHub pages, opened signed out
+.venv\Scripts\python scripts\take_screenshots.py chat      # needs Ollama and the chat page running
+```
+
+Close any other tab showing the chat page first: every page load counts as a visit and can use up the "while you were away" window. Chat answers change from run to run, so look at every picture before using it.
 
 ## Model bake-off (Phase 0)
 

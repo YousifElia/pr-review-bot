@@ -16,13 +16,23 @@ from pydantic import BaseModel
 
 from .diff import FileDiff, parse_diff, render
 from .github import GitHub
-from .llm import Ollama
+from .llm import Ollama, chat_json
 
 SEVERITIES = ["critical", "major", "minor", "nit"]
 CATEGORIES = ["bug", "security", "performance", "maintainability", "style"]
 MAX_COMMENTS_PER_FILE = 5
 CHARS_PER_TOKEN = 3.5  # rough average for code; only used to keep prompts inside the context window
 RESERVED_FOR_ANSWER = 1500  # tokens left free for the model's reply
+
+# Security pass (Phase 6, D48): a file whose changed lines or enclosing function mention one of these
+# gets a second review with thinking on. Thinking explained security bugs better but costs ~6x the
+# time, so it's spent only where a mistake leaks credentials or weakens TLS. Matched lowercase.
+SECURITY_WORDS = (
+    "auth", "password", "passwd", "credential", "token", "secret", "netrc", "cookie",  # credentials
+    "proxy", "proxies", "redirect", "https", "tls", "ssl", "cert", "verify",  # transport
+    "nonce", "random", "hashlib", "hmac",  # crypto and randomness
+    "subprocess", "os.system", "shell=", "eval(", "exec(", "pickle", "os.path", "pathlib",  # code and files
+)
 
 SYSTEM_PROMPT = """You are a careful senior Python reviewer. You review one file of a pull request at a time.
 
@@ -130,6 +140,7 @@ class FileResult:
     tokens_per_second: float | None
     warnings: list[str] = field(default_factory=list)
     context: list[str] = field(default_factory=list)  # names of the related code chunks the model saw
+    escalated: list[str] = field(default_factory=list)  # why the security pass reviewed it again (empty: it didn't)
 
 
 @dataclass
@@ -163,9 +174,14 @@ def review_file(llm: Ollama, pr: dict, fd: FileDiff, keep_nits: bool = False, re
         messages = build_messages(pr, part, context)
         if estimated_tokens(messages) > budget:
             warnings.append("one hunk is bigger than the context window; Ollama will cut the start of the prompt")
-        result = llm.chat(messages, schema=review_schema(part), think=think)
+        answer, calls = chat_json(llm, messages, review_schema(part), think)
+        if len(calls) > 1:
+            first = calls[0]
+            warnings.append(f"thinking used up the context window ({first.output_tokens} tokens) before answering; "
+                            "answered again without thinking" if first.done_reason == "length" else
+                            "the answer with thinking wasn't valid JSON; answered again without thinking")
         allowed = set(part.commentable_lines)
-        for c in FileReview.model_validate_json(result.content).comments:
+        for c in FileReview.model_validate(answer).comments:
             if c.file != fd.path or c.line not in allowed:  # impossible if the grammar held; checked anyway
                 warnings.append(f"dropped a comment on line {c.line}: not part of the diff")
             elif (c.severity == "nit" or c.category == "style") and not keep_nits:
@@ -174,11 +190,12 @@ def review_file(llm: Ollama, pr: dict, fd: FileDiff, keep_nits: bool = False, re
                 dropped += 1
             else:
                 kept.append(c)
-        seconds += result.seconds
-        prompt_tokens += result.prompt_tokens
-        output_tokens += result.output_tokens
-        if result.tokens_per_second:
-            speeds.append(result.tokens_per_second)
+        for result in calls:
+            seconds += result.seconds
+            prompt_tokens += result.prompt_tokens
+            output_tokens += result.output_tokens
+            if result.tokens_per_second:
+                speeds.append(result.tokens_per_second)
 
     # One comment per line is enough: keep the most severe one.
     rank = {s: i for i, s in enumerate(SEVERITIES)}
@@ -199,13 +216,49 @@ def review_file(llm: Ollama, pr: dict, fd: FileDiff, keep_nits: bool = False, re
     )
 
 
+def security_reasons(fd: FileDiff, quick: FileResult | None = None) -> list[str]:
+    """Why a file deserves a second review with thinking (an empty list: it doesn't).
+
+    Looks at the changed lines (+ and -) and the function names in the hunk headers, not the
+    unchanged context, so a typo fix in sessions.py doesn't count as touching redirects."""
+    changed = [h.header for h in fd.hunks] + [ln.text for h in fd.hunks for ln in h.lines if ln.kind != " "]
+    text = "\n".join(changed).lower()
+    words = [w for w in SECURITY_WORDS if w in text]
+    reasons = [f"changes code that mentions {', '.join(words)}"] if words else []
+    if quick is not None and any(c.category == "security" for c in quick.comments):
+        reasons.append("the quick review flagged a security problem")
+    return reasons
+
+
+def security_pass(llm: Ollama, pr: dict, fd: FileDiff, quick: FileResult, keep_nits: bool = False,
+                  retriever=None) -> FileResult:
+    """Review a security-sensitive file again with thinking on; that review replaces the quick one
+    (thinking had fewer false alarms in the eval), and the time of both passes is counted."""
+    reasons = security_reasons(fd, quick)
+    if not reasons:
+        return quick
+    careful = review_file(llm, pr, fd, keep_nits, retriever, think=True)
+    careful.seconds += quick.seconds
+    careful.prompt_tokens += quick.prompt_tokens
+    careful.output_tokens += quick.output_tokens
+    careful.escalated = reasons
+    return careful
+
+
 def review_pull(gh: GitHub, llm: Ollama, number: int, keep_nits: bool = False,
                 extensions: tuple[str, ...] = (".py",), pr: dict | None = None, retriever=None,
-                think: bool = False) -> PullReview:
+                think: bool = False, security: bool = False) -> PullReview:
+    """Review every changed file. think=True thinks on every file; security=True reviews quickly
+    first and thinks only on security-sensitive files (the Phase 6 security pass)."""
     pr = pr or gh.pull(number)  # the watcher already has the PR from its list
     diff_text = gh.pull_diff(number)
     reviewable = parse_diff(diff_text, extensions)
     reviewed_paths = {fd.path for fd in reviewable}
     skipped = [fd.path for fd in parse_diff(diff_text, extensions=()) if fd.path not in reviewed_paths]
-    files = [review_file(llm, pr, fd, keep_nits, retriever, think) for fd in reviewable]
+    files = []
+    for fd in reviewable:
+        result = review_file(llm, pr, fd, keep_nits, retriever, think)
+        if security and not think:
+            result = security_pass(llm, pr, fd, result, keep_nits, retriever)
+        files.append(result)
     return PullReview(number=number, title=pr["title"], head_sha=pr["head"]["sha"], files=files, skipped_files=skipped)

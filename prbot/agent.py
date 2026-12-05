@@ -71,11 +71,12 @@ SYSTEM_PROMPT = """You are the assistant of pr-review-bot, which reviews pull re
 
 How to answer:
 - Use the tools for every fact about pull requests, reviews and activity. Never invent PR numbers, comments, times or results.
-- For "what happened", "catch me up" or "while I was away", call get_activity with no arguments. Start with everything under needs_attention (security problems or critical/major findings), then summarize the rest briefly. Only reviews with status "posted on GitHub" are on GitHub; for "reviewed, not posted" you have the details (get_review) and can offer to post. If a review has a note instead of comments, say its details are on GitHub.
+- For "what happened", "catch me up" or "while I was away", call get_activity with no arguments. Start with everything under needs_attention (security problems or critical/major findings), then summarize the rest briefly. Take every number from counts; never count items yourself. Only reviews with status "posted on GitHub" are on GitHub; for "reviewed, not posted" you have the details (get_review) and can offer to post. If a review has a note instead of comments, say its details are on GitHub.
 - To explain or discuss a finding, call get_review for that PR and mention the file and line.
 - For questions about the code itself (where something is defined, how it works, what calls it), call search_code.
 - review_pull_request with post=true publishes on GitHub. Only do that when the user clearly asks to post.
-- To fix a PR, call propose_fix, summarize what the fix changes, and tell the user to check the diff and type apply to commit it. You cannot commit anything yourself.
+- To fix a PR, call propose_fix, summarize what the fix changes, and tell the user to check the diff and type apply to commit it. Until then nothing is fixed: call it a proposed fix, never say the bug is fixed. You cannot commit anything yourself.
+- The bot never approves, merges or closes pull requests. A committed fix only adds a commit to the PR's branch; the PR stays open.
 - Be brief: a few bullet points with PR numbers and titles. Times are local.
 
 Now: {now}. The user's previous visit: {last_visit}."""
@@ -154,9 +155,14 @@ class Tools:
                 item.update({"comments": r["comment_count"], "severities": r["severities"],
                              "categories": r["categories"], "model": r["model"]})
             brief.append(item)
+        attention = [b for b, r in zip(brief, reviews) if needs_attention(r)]
         return {
             "since": since,
-            "needs_attention": [b for b, r in zip(brief, reviews) if needs_attention(r)],
+            # Counted by code: the model once summed up 9 reviewed PRs as "reviewed 8 PRs".
+            "counts": {"prs_reviewed": len({r["pr"] for r in reviews}), "reviews": len(reviews),
+                       "posted_on_github": sum(1 for r in reviews if r["status"] == "posted"),
+                       "need_attention": len(attention)},
+            "needs_attention": attention,
             "reviews": brief,
             "events": [f"{local_time(e['at'])}  {e['summary']}" for e in self.store.events_since(start)],
         }

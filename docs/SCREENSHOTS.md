@@ -27,4 +27,5 @@ Before you start: Ollama running, then in the project folder:
 
 Tips:
 - Hide the token: never screenshot `.env`, GitHub's token page, or a terminal that printed it (nothing in this project prints it).
-- The CI checks on demo PRs are `requests`' own tests; they fail on most planted bugs. Worth one sentence on the eval slide ("CI catches X of 9, the bot Y of 9").
+- Most rows are now taken by `scripts/take_screenshots.py` (see the README). Close any other tab showing the chat page first: every page load counts as a visit and can use up the "while you were away" window.
+- The CI checks on demo PRs are `requests`' own tests. One job ("urllib3 1.x") fails on main too, so count only test jobs that pass on main: the tests caught 7 of 9 planted bugs, the bot (without related code) 8 of 9, together 9 of 9 (the deck's "ci" slide).

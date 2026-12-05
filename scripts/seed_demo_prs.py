@@ -15,6 +15,7 @@ from __future__ import annotations
 import argparse
 import json
 import sys
+import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -75,7 +76,9 @@ def main() -> None:
         key.append({"id": bug["id"], "pr": pr["number"], "path": bug["path"], "line": line,
                     "category": bug["category"], "branch": bug["branch"], "eval": bug.get("eval", True)})
         KEY.write_text(json.dumps(key, indent=2) + "\n", encoding="utf-8")
-        print(f"{bug['id']}: PR #{pr['number']} {pr['html_url']}  (bug at {bug['path']}:{line})")
+        print(f"{bug['id']}: PR #{pr['number']} {pr['html_url']}  (bug at {bug['path']}:{line})", flush=True)
+        # GitHub's secondary rate limits punish bursts of content creation (branch + commit + PR each time).
+        time.sleep(2)
 
 
 if __name__ == "__main__":

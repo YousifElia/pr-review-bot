@@ -20,7 +20,7 @@ import textwrap
 from dataclasses import asdict, dataclass
 
 from .github import GitHub
-from .llm import Ollama
+from .llm import Ollama, chat_json
 from .store import SEVERITY_RANK, Store, utc_now
 
 MAX_FIXES = 3
@@ -112,7 +112,7 @@ def propose(gh: GitHub, llm: Ollama, store: Store, number: int, think: bool = Tr
             {"role": "user", "content": f"Problem: {c['comment']}\nFile: {c['path']}\nLine to replace: {c['line']}\n"
                                         f"Code around it:\n{_numbered(f['new'], c['line'])}"},
         ]
-        answer = json.loads(llm.chat(messages, schema=FIX_SCHEMA, think=think).content)
+        answer, _ = chat_json(llm, messages, FIX_SCHEMA, think)  # asks again without thinking if thinking ran out of room
         new_text = apply_replacement(f["new"], c["line"], answer["replacement"])
         if new_text is not None:
             f["new"] = new_text
@@ -135,6 +135,7 @@ def propose(gh: GitHub, llm: Ollama, store: Store, number: int, think: bool = Tr
                                     "waiting for someone to type apply", pr=number)
     return {
         "pr": number,
+        "title": review["title"],  # without it the chat model once made up a title for the PR
         "fixes": [asdict(f) for f in fixes],
         "diff": diff,
         "next_step": ("Show the user the diff. It is committed only if they type apply."
@@ -161,5 +162,7 @@ def apply(gh: GitHub, store: Store, number: int) -> dict:
                              f"Fix review findings in {f['path']} (pr-review-bot, approved in chat)")
         commits.append(result["commit"]["html_url"])
     store.delete_state(f"proposed_fix:{number}")
-    store.event("fix_applied", f"Committed the approved fix to PR #{number} ({len(commits)} commit(s))", pr=number)
+    # Worded so the chat model can't mistake it for an approved or merged PR (it once said "approved and merged").
+    store.event("fix_applied", f"Someone typed apply, so the proposed fix was committed to PR #{number}'s branch "
+                               f"({len(commits)} commit(s)); the PR stays open", pr=number)
     return {"pr": number, "commits": commits}

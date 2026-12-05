@@ -18,6 +18,7 @@ class ChatResult:
     tokens_per_second: float | None
     tool_calls: list[dict] = field(default_factory=list)  # [{"name": ..., "arguments": {...}}]
     message: dict = field(default_factory=dict)  # the raw assistant message, sent back with tool results
+    done_reason: str = ""  # "stop", or "length" when the context window filled up before the answer ended
 
 
 class Ollama:
@@ -81,4 +82,31 @@ class Ollama:
             tokens_per_second=output_tokens / generating_s if generating_s else None,
             tool_calls=calls,
             message=message,
+            done_reason=data.get("done_reason") or "",
         )
+
+
+def chat_json(llm, messages: list[dict], schema: dict, think: bool = False) -> tuple[dict, list[ChatResult]]:
+    """Ask for an answer matching `schema` and parse it. Returns the answer and every call made, so
+    callers can count the time of all of them.
+
+    With thinking on, the model can reason until the context window is full and never answer: on
+    PR #37 of the 43-PR eval it thought for 7,674 tokens and returned nothing (done_reason "length").
+    Then it's asked again without thinking. Without thinking, the schema's grammar keeps the
+    answer valid, so a second failure is a real error."""
+    calls = [llm.chat(messages, schema=schema, think=think)]
+    if think and not _is_json(calls[0].content):
+        calls.append(llm.chat(messages, schema=schema, think=False))
+    try:
+        return json.loads(calls[-1].content), calls
+    except json.JSONDecodeError as exc:
+        raise RuntimeError(f"the model's answer isn't valid JSON (done_reason {calls[-1].done_reason!r}): "
+                           f"{calls[-1].content[:100]!r}") from exc
+
+
+def _is_json(text: str) -> bool:
+    try:
+        json.loads(text)
+        return True
+    except json.JSONDecodeError:
+        return False

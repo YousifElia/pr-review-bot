@@ -162,5 +162,421 @@
     "title": "Explain the custom CA bundle branch",
     "body": "Comment only: says what a string `verify` value means.",
     "why_it_is_a_bug": "Clean change: comment only."
+  },
+  {
+    "id": "https-downgrade-keeps-auth",
+    "category": "security",
+    "path": "src/requests/sessions.py",
+    "find": "        # Standard case: root URI must match\n        return changed_port or changed_scheme\n",
+    "replace": "        # Standard case: same host and port keep the credentials\n        return changed_port\n",
+    "bug_line_offset": 1,
+    "branch": "demo/keep-auth-same-host-and-port",
+    "commit_message": "Keep Authorization when a same-host redirect only changes the scheme",
+    "title": "Don't drop credentials when only the scheme changes",
+    "body": "Our API sits behind a load balancer that terminates TLS, and a few endpoints redirect between `https://` and `http://` on the same host. requests drops the `Authorization` header on those hops, so the follow-up request fails with 401.\n\nThe host and port identify the server, so this keeps the header as long as they stay the same.",
+    "why_it_is_a_bug": "A same-host redirect from https:// to http:// (default ports, so both ports are None and changed_port is False) now keeps the Authorization header: the credentials are sent in plain text over an unencrypted connection. This reverts the real fix for CVE-2018-18074."
+  },
+  {
+    "id": "clean-address-in-network",
+    "clean": true,
+    "category": "clean",
+    "path": "src/requests/utils.py",
+    "find": "    return (ipaddr & netmask) == (network & netmask)\n",
+    "replace": "    return (ipaddr & netmask) == network  # network is already masked above\n",
+    "branch": "demo/address-in-network-mask-once",
+    "commit_message": "Drop a redundant mask in address_in_network",
+    "title": "Drop a redundant mask in address_in_network",
+    "body": "`network` is computed as `... & netmask` on the line above, so masking it again in the comparison does nothing.",
+    "why_it_is_a_bug": "Clean change: network was already masked, so network & netmask == network."
+  },
+  {
+    "id": "iter-lines-drops-last-line",
+    "category": "bug",
+    "path": "src/requests/models.py",
+    "find": "            yield from lines\n\n        if pending is not None:\n            yield pending\n",
+    "replace": "            yield from lines\n",
+    "branch": "demo/iter-lines-dead-code",
+    "commit_message": "Remove an unreachable yield from iter_lines",
+    "title": "Remove dead code at the end of iter_lines",
+    "body": "Each chunk's lines are already yielded inside the loop, so the trailing `if pending is not None: yield pending` never produces anything new. Removing it makes the generator easier to follow.",
+    "why_it_is_a_bug": "When a chunk doesn't end with a line break, its last partial line is held back in pending and joined to the next chunk; after the last chunk only that final yield returns it. iter_lines now silently drops the last line of any response that doesn't end with a newline."
+  },
+  {
+    "id": "proxy-auth-sent-to-https-hosts",
+    "category": "security",
+    "path": "src/requests/sessions.py",
+    "find": "        # urllib3 handles proxy authorization for us in the standard adapter.\n        # Avoid appending this to TLS tunneled requests where it may be leaked.\n        if not scheme.startswith(\"https\") and username and password:\n",
+    "replace": "        if username and password:\n",
+    "branch": "demo/proxy-auth-after-https-redirects",
+    "commit_message": "Re-add Proxy-Authorization after redirects for every scheme",
+    "title": "Keep proxy credentials after redirects to HTTPS",
+    "body": "Behind our authenticated proxy, a request that follows a redirect to an `https://` URL fails with `407 Proxy Authentication Required`: `rebuild_proxies` only re-adds `Proxy-Authorization` for plain HTTP. This re-adds it for every scheme, the same as for the first request.",
+    "why_it_is_a_bug": "HTTPS requests go through a CONNECT tunnel, so a Proxy-Authorization header on the request itself is sent through the tunnel to the destination server, not to the proxy (urllib3 already authenticates the CONNECT). Every HTTPS site reached through a redirect now receives the proxy's username and password. This reverts the real fix for CVE-2023-32681."
+  },
+  {
+    "id": "clean-bypass-return-bool",
+    "clean": true,
+    "category": "clean",
+    "path": "src/requests/utils.py",
+    "find": "    if bypass:\n        return True\n\n    return False\n",
+    "replace": "    return bool(bypass)\n",
+    "branch": "demo/bypass-return-bool",
+    "commit_message": "Return the bypass result directly in should_bypass_proxies",
+    "title": "Return the proxy bypass result directly",
+    "body": "Replaces the `if bypass: return True` / `return False` tail of `should_bypass_proxies` with `return bool(bypass)`.",
+    "why_it_is_a_bug": "Clean change: same result for every value of bypass."
+  },
+  {
+    "id": "super-len-ignores-position",
+    "category": "bug",
+    "path": "src/requests/utils.py",
+    "find": "    return max(0, total_length - current_position)\n",
+    "replace": "    return total_length\n",
+    "branch": "demo/super-len-full-size",
+    "commit_message": "Report the full body size from super_len",
+    "title": "Send the real Content-Length for file uploads",
+    "body": "When a file object has already been read (for example to compute a checksum before uploading), `super_len` returns 0 and requests falls back to chunked encoding, which our storage API rejects. `Content-Length` should be the size of the body, so return the total length.",
+    "why_it_is_a_bug": "Only the bytes after the file's current position are sent. For a partly read file, Content-Length now promises more bytes than the body contains, so the server waits for data that never arrives (the request hangs until it times out) or misreads the connection."
+  },
+  {
+    "id": "see-other-keeps-method",
+    "category": "bug",
+    "path": "src/requests/sessions.py",
+    "find": "        if response.status_code == codes.see_other and method != \"HEAD\":\n",
+    "replace": "        if response.status_code == codes.see_other and method == \"POST\":\n",
+    "branch": "demo/see-other-only-posts",
+    "commit_message": "Only turn POST into GET on 303 See Other",
+    "title": "Keep PUT, PATCH and DELETE on 303 redirects",
+    "body": "A 303 tells a form submission where to find the result, so only POST needs to become GET. Converting PUT, PATCH and DELETE as well loses the request's meaning; they now keep their method, as with 307 and 308.",
+    "why_it_is_a_bug": "After a 303 See Other the next request must be a GET (or HEAD) whatever the original method (RFC 9110). Now a PUT, PATCH or DELETE answered with 303 is repeated with the same method against the URL the server pointed to: a DELETE can delete the resource it was only supposed to fetch."
+  },
+  {
+    "id": "clean-walrus-stream-decode",
+    "clean": true,
+    "category": "clean",
+    "path": "src/requests/utils.py",
+    "find": "    for chunk in iterator:\n        rv = decoder.decode(chunk)\n        if rv:\n            yield rv\n    rv = decoder.decode(b\"\", final=True)\n    if rv:\n        yield rv\n",
+    "replace": "    for chunk in iterator:\n        if rv := decoder.decode(chunk):\n            yield rv\n    if rv := decoder.decode(b\"\", final=True):\n        yield rv\n",
+    "branch": "demo/walrus-stream-decode",
+    "commit_message": "Use assignment expressions in stream_decode_response_unicode",
+    "title": "Use assignment expressions in stream_decode_response_unicode",
+    "body": "Shortens the decode loop with `:=`. requests already uses assignment expressions elsewhere (e.g. `auth.py`).",
+    "why_it_is_a_bug": "Clean change: yields the same values in the same order."
+  },
+  {
+    "id": "redirect-cookies-wrong-host",
+    "category": "security",
+    "path": "src/requests/sessions.py",
+    "find": "            # Extract any cookies sent on the response to the cookiejar\n            # in the new request. Because we've mutated our copied prepared\n            # request, use the old one that we haven't yet touched.\n            cookie_jar = cast(\"CookieJar\", prepared_request._cookies)\n            extract_cookies_to_jar(cookie_jar, req, resp.raw)\n",
+    "replace": "            # Extract any cookies sent on the response to the cookiejar\n            # in the new request.\n            cookie_jar = cast(\"CookieJar\", prepared_request._cookies)\n            extract_cookies_to_jar(cookie_jar, prepared_request, resp.raw)\n",
+    "bug_line_offset": 3,
+    "branch": "demo/redirect-cookies-current-request",
+    "commit_message": "Extract redirect cookies against the request being built",
+    "title": "Use the current request when extracting redirect cookies",
+    "body": "`resolve_redirects` builds `prepared_request` for the next hop but extracts the response's cookies against `req`, the previous request object. Using the request we're actually building keeps the cookie handling consistent with the rest of the loop.",
+    "why_it_is_a_bug": "The cookies come from the response to the previous URL, but prepared_request already points at the redirect target, so a cookie set without a Domain attribute by the first site is stored for the site it redirects to. A malicious site can plant cookies for another site this way (session fixation). This reverts the real fix for CVE-2015-2296."
+  },
+  {
+    "id": "redirect-body-purge-inverted",
+    "category": "bug",
+    "path": "src/requests/sessions.py",
+    "find": "            if resp.status_code not in (\n",
+    "replace": "            if resp.status_code in (\n",
+    "branch": "demo/purge-body-on-307-308",
+    "commit_message": "Purge the request body only on 307 and 308 redirects",
+    "title": "Fix which redirects drop the request body",
+    "body": "307 and 308 are the redirects that change how the request is sent again, so they're the ones that should drop the body and its headers. Other redirects should keep the request as it was.",
+    "why_it_is_a_bug": "It's the other way round: 307 and 308 must repeat the request unchanged, body included, and 301/302/303 turn it into a GET without a body. Now uploads redirected with 307/308 arrive empty, and a POST redirected with 301/302/303 becomes a GET that still carries the old body and Content-Length."
+  },
+  {
+    "id": "clean-merge-302-303-rules",
+    "clean": true,
+    "category": "clean",
+    "path": "src/requests/sessions.py",
+    "find": "        # https://tools.ietf.org/html/rfc7231#section-6.4.4\n        if response.status_code == codes.see_other and method != \"HEAD\":\n            method = \"GET\"\n\n        # Do what the browsers do, despite standards...\n        # First, turn 302s into GETs.\n        if response.status_code == codes.found and method != \"HEAD\":\n            method = \"GET\"\n\n        # Second, if a POST is responded to with a 301, turn it into a GET.\n",
+    "replace": "        # 303 (https://tools.ietf.org/html/rfc7231#section-6.4.4) and, doing what\n        # the browsers do despite the standards, 302: both become a GET.\n        if response.status_code in (codes.see_other, codes.found) and method != \"HEAD\":\n            method = \"GET\"\n\n        # If a POST is responded to with a 301, turn it into a GET.\n",
+    "branch": "demo/merge-redirect-method-rules",
+    "commit_message": "Merge the 302 and 303 rules in rebuild_method",
+    "title": "Merge the 302 and 303 rules in rebuild_method",
+    "body": "The 303 and 302 branches of `rebuild_method` do the same thing. One condition covers both.",
+    "why_it_is_a_bug": "Clean change: a status can't be both 302 and 303, and both branches set GET unless the method is HEAD."
+  },
+  {
+    "id": "proxy-auth-kept-on-redirect",
+    "category": "security",
+    "path": "src/requests/sessions.py",
+    "find": "        if \"Proxy-Authorization\" in headers:\n            del headers[\"Proxy-Authorization\"]\n\n",
+    "replace": "",
+    "branch": "demo/keep-caller-proxy-auth",
+    "commit_message": "Keep a caller-supplied Proxy-Authorization header on redirects",
+    "title": "Respect a Proxy-Authorization header set by the caller",
+    "body": "Callers that set `Proxy-Authorization` themselves (our proxy uses tokens, not user:password URLs) lose it on the first redirect, because `rebuild_proxies` deletes it unconditionally. This stops deleting it; it is still replaced when the proxy URL has credentials.",
+    "why_it_is_a_bug": "The old header is no longer removed when a redirect goes somewhere it doesn't belong: after a redirect to a host that bypasses the proxy, or to an https:// URL (where request headers travel inside the tunnel to the destination), the proxy credentials are sent to the destination server. This reverts the real fix for CVE-2014-1830."
+  },
+  {
+    "id": "mount-order-ignored",
+    "category": "bug",
+    "path": "src/requests/sessions.py",
+    "find": "        self.adapters[prefix] = adapter\n        keys_to_move = [k for k in self.adapters if len(k) < len(prefix)]\n\n        for key in keys_to_move:\n            self.adapters[key] = self.adapters.pop(key)\n",
+    "replace": "        self.adapters[prefix] = adapter\n",
+    "branch": "demo/simpler-mount",
+    "commit_message": "Simplify Session.mount",
+    "title": "Simplify Session.mount",
+    "body": "`mount` pops and re-inserts every shorter prefix on each call just to keep the dict ordered. Storing the adapter is all it needs to do.",
+    "why_it_is_a_bug": "get_adapter returns the first prefix that matches, in dict order, and relies on mount keeping longer prefixes first (the docstring says so). Now an adapter mounted later for a more specific prefix, e.g. 'https://api.example.com', is never used: the default 'https://' adapter comes first and matches every HTTPS URL."
+  },
+  {
+    "id": "clean-rename-hook-result",
+    "clean": true,
+    "category": "clean",
+    "path": "src/requests/hooks.py",
+    "find": "            _hook_data = hook(hook_data, **kwargs)\n            if _hook_data is not None:\n                hook_data = _hook_data\n",
+    "replace": "            result = hook(hook_data, **kwargs)\n            if result is not None:\n                hook_data = result\n",
+    "branch": "demo/rename-hook-result",
+    "commit_message": "Rename _hook_data to result in dispatch_hook",
+    "title": "Clearer name for a hook's return value",
+    "body": "`_hook_data` next to `hook_data` is easy to misread. Renames the local to `result`.",
+    "why_it_is_a_bug": "Clean change: local rename."
+  },
+  {
+    "id": "location-header-means-redirect",
+    "category": "bug",
+    "path": "src/requests/models.py",
+    "find": "        return \"location\" in self.headers and self.status_code in REDIRECT_STATI\n",
+    "replace": "        return \"location\" in self.headers or self.status_code in REDIRECT_STATI\n",
+    "branch": "demo/location-means-redirect",
+    "commit_message": "Treat a Location header as a redirect",
+    "title": "Follow Location headers on non-standard redirect statuses",
+    "body": "Some legacy servers redirect with unusual status codes (e.g. 201 or 202 plus a `Location` header). Treat a `Location` header on its own as enough to count as a redirect.",
+    "why_it_is_a_bug": "201 Created and 202 Accepted responses carry a Location pointing at the new resource; they are not redirects. requests now follows it: a POST that created something is sent again (still a POST, now without its body) to the new resource's URL, and the caller gets that response instead of the 201. A 301/302/303/307/308 without a Location header now counts as a redirect too, and get_redirect_target raises KeyError."
+  },
+  {
+    "id": "cookie-header-kept-on-redirect",
+    "category": "security",
+    "path": "src/requests/sessions.py",
+    "find": "            headers = prepared_request.headers\n            headers.pop(\"Cookie\", None)\n",
+    "replace": "            headers = prepared_request.headers\n",
+    "bug_line_offset": 1,
+    "branch": "demo/keep-explicit-cookie-header",
+    "commit_message": "Keep an explicit Cookie header on redirects",
+    "title": "Don't drop a Cookie header the caller set when following redirects",
+    "body": "If you pass `headers={\"Cookie\": \"session=...\"}`, requests throws the header away on the first redirect, so the next request arrives without the session and our login flow breaks. This stops popping it; cookies from the jar are still added by `prepare_cookies` below.",
+    "why_it_is_a_bug": "The original request's Cookie header now goes to wherever the redirect points, including another host: that site receives the first site's cookies (often the session token). prepare_cookies can't fix it, because cookielib never overwrites an existing Cookie header (its docstring says the header has to be removed first)."
+  },
+  {
+    "id": "clean-auth-from-url-none-check",
+    "clean": true,
+    "category": "clean",
+    "path": "src/requests/utils.py",
+    "find": "    parsed = urlparse(url)\n\n    try:\n        # except handles parsed.username/password being None\n        auth = (unquote(parsed.username), unquote(parsed.password))  # type: ignore[arg-type]\n    except (AttributeError, TypeError):\n        auth = (\"\", \"\")\n\n    return auth\n",
+    "replace": "    parsed = urlparse(url)\n    username, password = parsed.username, parsed.password\n    if username is None or password is None:\n        return (\"\", \"\")\n    return (unquote(username), unquote(password))\n",
+    "branch": "demo/auth-from-url-none-check",
+    "commit_message": "Check for missing credentials explicitly in get_auth_from_url",
+    "title": "Replace try/except with a None check in get_auth_from_url",
+    "body": "The `except (AttributeError, TypeError)` only exists for URLs without a username or password. Checking for `None` says that directly.",
+    "why_it_is_a_bug": "Clean change: returns the same tuple for every URL (unquote(None) raised TypeError before, which gave ('', ''))."
+  },
+  {
+    "id": "hook-error-responses-ignored",
+    "category": "bug",
+    "path": "src/requests/hooks.py",
+    "find": "            if _hook_data is not None:\n",
+    "replace": "            if _hook_data:\n",
+    "branch": "demo/hook-truthiness",
+    "commit_message": "Use a truthiness check for hook return values",
+    "title": "Simplify the hook return value check",
+    "body": "Small cleanup in `dispatch_hook`: a hook returns either a replacement response or nothing, so a plain truthiness check is enough.",
+    "why_it_is_a_bug": "Response defines __bool__ as response.ok, so every 4xx or 5xx response is falsy. A hook that returns a replacement error response (a retry hook returning the final 503, or an auth-refresh hook returning the retried 401) is now silently ignored and the original response is kept."
+  },
+  {
+    "id": "none-params-sent-as-text",
+    "category": "bug",
+    "path": "src/requests/models.py",
+    "find": "                for v in vs:\n                    if v is not None:\n                        result.append(\n                            (\n                                k.encode(\"utf-8\") if isinstance(k, str) else k,\n                                v.encode(\"utf-8\") if isinstance(v, str) else v,\n                            )\n                        )\n",
+    "replace": "                for v in vs:\n                    result.append(\n                        (\n                            k.encode(\"utf-8\") if isinstance(k, str) else k,\n                            v.encode(\"utf-8\") if isinstance(v, str) else v,\n                        )\n                    )\n",
+    "bug_line_offset": 1,
+    "branch": "demo/flatten-encode-params",
+    "commit_message": "Flatten the value loop in _encode_params",
+    "title": "Flatten _encode_params",
+    "body": "`urlencode` already skips `None` values, so the extra check inside `_encode_params` only adds nesting. This removes it.",
+    "why_it_is_a_bug": "urlencode does not skip None: it turns it into the text 'None'. params={'page': None}, which the requests docs say leaves the parameter out, now sends ?page=None (form data the same way)."
+  },
+  {
+    "id": "clean-rename-close-loop",
+    "clean": true,
+    "category": "clean",
+    "path": "src/requests/sessions.py",
+    "find": "        for v in self.adapters.values():\n            v.close()\n",
+    "replace": "        for adapter in self.adapters.values():\n            adapter.close()\n",
+    "branch": "demo/rename-close-loop-var",
+    "commit_message": "Name the loop variable in Session.close",
+    "title": "Clearer loop variable in Session.close",
+    "body": "Renames `v` to `adapter`.",
+    "why_it_is_a_bug": "Clean change: local rename."
+  },
+  {
+    "id": "proxy-request-line-keeps-credentials",
+    "category": "security",
+    "path": "src/requests/adapters.py",
+    "edits": [
+      {
+        "find": "            url = urldefragauth(request.url)\n",
+        "replace": "            url = request.url  # already normalized by PreparedRequest.prepare_url\n"
+      },
+      {
+        "find": "    urldefragauth,\n",
+        "replace": ""
+      }
+    ],
+    "bug_line_offset": -1,
+    "branch": "demo/reuse-prepared-url-for-proxies",
+    "commit_message": "Reuse the prepared URL for proxied HTTP requests",
+    "title": "Skip re-parsing the URL for proxied HTTP requests",
+    "body": "`request_url` re-parses and rebuilds the URL with `urldefragauth` for every request sent through an HTTP proxy, but `PreparedRequest.prepare_url` has already normalized it. This uses the prepared URL as is.",
+    "why_it_is_a_bug": "urldefragauth isn't normalization: it removes the user:password@ part and the #fragment. Plain-HTTP requests through a proxy now carry the URL's username and password in the request line, which proxies write to their access logs; HTTP (RFC 9110) forbids userinfo in a request target."
+  },
+  {
+    "id": "api-request-leaks-session",
+    "category": "bug",
+    "path": "src/requests/api.py",
+    "find": "    # By using the 'with' statement we are sure the session is closed, thus we\n    # avoid leaving sockets open which can trigger a ResourceWarning in some\n    # cases, and look like a memory leak in others.\n    with sessions.Session() as session:\n        return session.request(method=method, url=url, **kwargs)\n",
+    "replace": "    # Don't close the session here: a streamed response (stream=True) still\n    # needs its connection after this function returns.\n    session = sessions.Session()\n    return session.request(method=method, url=url, **kwargs)\n",
+    "bug_line_offset": 2,
+    "branch": "demo/keep-session-open-for-streams",
+    "commit_message": "Don't close the session in requests.request",
+    "title": "Fix streamed responses from requests.get",
+    "body": "`requests.request` closes its session as soon as it returns. With `stream=True` the caller reads the body afterwards, so closing the session (and its connection pools) underneath it is asking for trouble. Leave the session open.",
+    "why_it_is_a_bug": "Every requests.get/post/... call now creates a Session whose connection pools are never closed: sockets stay open until garbage collection, which means ResourceWarnings and leaked connections in long-running programs. Streaming already worked: closing the pool doesn't close the connection a streamed response is still using."
+  },
+  {
+    "id": "clean-netmask-parentheses",
+    "clean": true,
+    "category": "clean",
+    "path": "src/requests/utils.py",
+    "find": "    bits = 0xFFFFFFFF ^ (1 << 32 - mask) - 1\n",
+    "replace": "    bits = 0xFFFFFFFF ^ ((1 << (32 - mask)) - 1)\n",
+    "branch": "demo/netmask-explicit-precedence",
+    "commit_message": "Make operator precedence explicit in dotted_netmask",
+    "title": "Make operator precedence explicit in dotted_netmask",
+    "body": "`0xFFFFFFFF ^ (1 << 32 - mask) - 1` relies on `-` binding tighter than `<<` and `^`. Parentheses make that visible.",
+    "why_it_is_a_bug": "Clean change: the parentheses follow Python's precedence, so the value is the same for every mask."
+  },
+  {
+    "id": "no-proxy-suffix-match",
+    "category": "bug",
+    "path": "src/requests/utils.py",
+    "find": "            for host in no_proxy_hosts:\n                host = host.lstrip(\".\")\n                if hostname == host or host_with_port == host:\n                    return True\n                host = \".\" + host\n                if hostname.endswith(host) or host_with_port.endswith(host):\n                    return True\n",
+    "replace": "            for host in no_proxy_hosts:\n                host = host.lstrip(\".\")\n                # endswith() also covers an exact match and any subdomain\n                if hostname.endswith(host) or host_with_port.endswith(host):\n                    return True\n",
+    "bug_line_offset": 3,
+    "branch": "demo/simpler-no-proxy-match",
+    "commit_message": "Simplify the no_proxy host match",
+    "title": "Simplify no_proxy matching",
+    "body": "The no_proxy loop checks for an exact match and then again for a suffix with a leading dot. `endswith()` already covers both cases, so one check is enough.",
+    "why_it_is_a_bug": "Without the leading dot the suffix check matches unrelated domains: with no_proxy=example.com, a request to notexample.com now skips the proxy and connects directly, bypassing whatever the proxy enforces (filtering, logging, or the only route to the outside network)."
+  },
+  {
+    "id": "digest-cnonce-predictable",
+    "category": "security",
+    "path": "src/requests/auth.py",
+    "edits": [
+      {
+        "find": "        s += time.ctime().encode(\"utf-8\")\n        s += os.urandom(8)\n",
+        "replace": "        s += time.ctime().encode(\"utf-8\")\n"
+      },
+      {
+        "find": "import os\n",
+        "replace": ""
+      }
+    ],
+    "branch": "demo/reproducible-digest-cnonce",
+    "commit_message": "Derive the digest cnonce without random bytes",
+    "title": "Make digest auth headers reproducible in recorded tests",
+    "body": "Our recorded HTTP fixtures (VCR cassettes) never match digest-auth requests, because the cnonce includes random bytes and every run sends a different `Authorization` header. The nonce count, the server's nonce and the timestamp already make each cnonce unique.",
+    "why_it_is_a_bug": "The client nonce becomes predictable: time.ctime() changes once a second, and the nonce count and server nonce are known to the server and to anyone watching. The cnonce exists so a malicious server can't choose what gets hashed with the password (RFC 7616), which only works if the client's value is unpredictable. Tests should mock os.urandom instead."
+  },
+  {
+    "id": "clean-rename-pending",
+    "clean": true,
+    "category": "clean",
+    "path": "src/requests/models.py",
+    "find": "        pending: str | bytes | None = None\n\n        for chunk in self.iter_content(\n            chunk_size=chunk_size, decode_unicode=decode_unicode\n        ):\n            if pending is not None:\n                # TODO: remove cast after iter_lines rewrite\n                chunk = cast(\"str | bytes\", pending + chunk)\n\n            if delimiter:\n                lines = chunk.split(delimiter)  # type: ignore[arg-type]\n            else:\n                lines = chunk.splitlines()\n\n            if lines and lines[-1] and chunk and lines[-1][-1] == chunk[-1]:\n                pending = lines.pop()\n            else:\n                pending = None\n\n            yield from lines\n\n        if pending is not None:\n            yield pending\n",
+    "replace": "        partial_line: str | bytes | None = None\n\n        for chunk in self.iter_content(\n            chunk_size=chunk_size, decode_unicode=decode_unicode\n        ):\n            if partial_line is not None:\n                # TODO: remove cast after iter_lines rewrite\n                chunk = cast(\"str | bytes\", partial_line + chunk)\n\n            if delimiter:\n                lines = chunk.split(delimiter)  # type: ignore[arg-type]\n            else:\n                lines = chunk.splitlines()\n\n            if lines and lines[-1] and chunk and lines[-1][-1] == chunk[-1]:\n                partial_line = lines.pop()\n            else:\n                partial_line = None\n\n            yield from lines\n\n        if partial_line is not None:\n            yield partial_line\n",
+    "branch": "demo/rename-pending-partial-line",
+    "commit_message": "Rename pending to partial_line in iter_lines",
+    "title": "Clearer variable name in iter_lines",
+    "body": "`pending` holds the incomplete last line of a chunk. Calling it `partial_line` says what it is.",
+    "why_it_is_a_bug": "Clean change: local rename."
+  },
+  {
+    "id": "charset-param-case-sensitive",
+    "category": "bug",
+    "path": "src/requests/utils.py",
+    "find": "            params_dict[key.lower()] = value\n",
+    "replace": "            params_dict[key] = value\n",
+    "branch": "demo/keep-content-type-param-names",
+    "commit_message": "Keep Content-Type parameter names as sent",
+    "title": "Don't lowercase Content-Type parameter names",
+    "body": "`_parse_content_type_header` lowercases every parameter name, so callers can't see the header the way the server sent it. Keep the names as they are.",
+    "why_it_is_a_bug": "Parameter names are case-insensitive (RFC 9110) and get_encoding_from_headers looks up 'charset' in lowercase: a server that sends 'text/html; Charset=UTF-8' now gets ISO-8859-1 instead of UTF-8, so response.text is garbled for any non-ASCII content."
+  },
+  {
+    "id": "clean-select-proxy-next",
+    "clean": true,
+    "category": "clean",
+    "path": "src/requests/utils.py",
+    "find": "    proxy = None\n    for proxy_key in proxy_keys:\n        if proxy_key in proxies:\n            proxy = proxies[proxy_key]\n            break\n\n    return proxy\n",
+    "replace": "    return next((proxies[key] for key in proxy_keys if key in proxies), None)\n",
+    "branch": "demo/select-proxy-next",
+    "commit_message": "Pick the proxy with next() in select_proxy",
+    "title": "Use next() in select_proxy",
+    "body": "Replaces the search loop at the end of `select_proxy` with `next()` over the same keys, in the same order.",
+    "why_it_is_a_bug": "Clean change: returns the proxy for the first key present, in the same order, or None."
+  },
+  {
+    "id": "url-credentials-not-unquoted",
+    "category": "bug",
+    "path": "src/requests/utils.py",
+    "edits": [
+      {
+        "find": "        auth = (unquote(parsed.username), unquote(parsed.password))  # type: ignore[arg-type]\n",
+        "replace": "        auth = (parsed.username, parsed.password)  # urlparse already decodes these\n"
+      },
+      {
+        "find": "    unquote,\n",
+        "replace": ""
+      }
+    ],
+    "bug_line_offset": -1,
+    "branch": "demo/no-double-unquote-url-auth",
+    "commit_message": "Don't unquote URL credentials twice",
+    "title": "Stop double-decoding usernames and passwords from URLs",
+    "body": "`urlparse` already decodes the username and password, so unquoting them again corrupts passwords that contain a literal `%`.",
+    "why_it_is_a_bug": "urlparse does not percent-decode the username or password. Credentials that had to be percent-encoded in the URL (a password containing @, :, / or %, written as p%40ss for p@ss) are now sent still encoded, so authentication fails, for request URLs and proxy URLs alike."
+  },
+  {
+    "id": "clean-rename-default-ports",
+    "clean": true,
+    "category": "clean",
+    "path": "src/requests/sessions.py",
+    "find": "        default_port = (DEFAULT_PORTS.get(old_parsed.scheme, None), None)\n        if (\n            not changed_scheme\n            and old_parsed.port in default_port\n            and new_parsed.port in default_port\n        ):\n",
+    "replace": "        default_ports = (DEFAULT_PORTS.get(old_parsed.scheme, None), None)\n        if (\n            not changed_scheme\n            and old_parsed.port in default_ports\n            and new_parsed.port in default_ports\n        ):\n",
+    "branch": "demo/rename-default-ports",
+    "commit_message": "Rename default_port to default_ports in should_strip_auth",
+    "title": "Plural name for the default ports tuple",
+    "body": "`default_port` holds two values (the scheme's default port and None). Renames it to `default_ports`.",
+    "why_it_is_a_bug": "Clean change: local rename."
+  },
+  {
+    "id": "clean-rebuild-auth-comment",
+    "clean": true,
+    "category": "clean",
+    "path": "src/requests/sessions.py",
+    "find": "            # If we get redirected to a new host, we should strip out any\n            # authentication headers.\n",
+    "replace": "            # The redirect goes to another host, or changes scheme or port in a\n            # way should_strip_auth doesn't allow: don't send the credentials.\n",
+    "branch": "demo/rebuild-auth-comment",
+    "commit_message": "Update the comment in rebuild_auth",
+    "title": "Make the rebuild_auth comment match should_strip_auth",
+    "body": "The comment still says credentials are stripped only when the host changes, but `should_strip_auth` also strips them on some scheme and port changes. Comment only.",
+    "why_it_is_a_bug": "Clean change: comment only."
   }
 ]

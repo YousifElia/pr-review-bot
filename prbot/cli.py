@@ -120,13 +120,14 @@ def cmd_review(args: argparse.Namespace) -> None:
     retriever = make_retriever(s, args.rag)
     if not args.post:
         print_review(review_pull(gh, llm, args.number, keep_nits=args.keep_nits, retriever=retriever,
-                                 think=args.think), model)
+                                 think=args.think, security=args.security_pass), model)
         print("\nNothing posted. Add --post to post this review on GitHub.")
         return
     if not s.github_token:
         sys.exit("Posting needs GITHUB_TOKEN in .env.")
     result = run_review_job(gh, llm, Store(DB_PATH), args.number, post=True, source="cli",
-                            keep_nits=args.keep_nits, retriever=retriever, think=args.think)
+                            keep_nits=args.keep_nits, retriever=retriever, think=args.think,
+                            security=args.security_pass)
     print_review(result.review, model)
     print(f"\nPosted: {result.url}")
 
@@ -144,7 +145,7 @@ def cmd_watch(args: argparse.Namespace) -> None:
     def review(pr: dict) -> None:
         try:
             result = run_review_job(gh, llm, store, pr["number"], post=args.post, source="watcher", pr=pr,
-                                    retriever=retriever, think=args.think)
+                                    retriever=retriever, think=args.think, security=args.security_pass)
         except Exception as exc:
             print(f"{datetime.now():%H:%M} PR #{pr['number']}: review failed: {exc}", flush=True)
             raise
@@ -249,6 +250,8 @@ def main(argv: list[str] | None = None) -> None:
     review.add_argument("--keep-nits", action="store_true", help="keep 'nit' and 'style' comments")
     review.add_argument("--rag", action="store_true", help="include related code from the index (worse on our eval set)")
     review.add_argument("--think", action="store_true", help="let the model reason first (fewer false alarms, ~6x slower)")
+    review.add_argument("--security-pass", action="store_true",
+                        help="quick review first, then think again on files that touch auth, cookies, proxies, redirects or TLS")
     review.set_defaults(run=cmd_review)
 
     watcher = sub.add_parser("watch", help="away mode: review every new PR or commit")
@@ -258,6 +261,8 @@ def main(argv: list[str] | None = None) -> None:
     watcher.add_argument("--model", help=model_help)
     watcher.add_argument("--rag", action="store_true", help="include related code from the index (worse on our eval set)")
     watcher.add_argument("--think", action="store_true", help="let the model reason first (fewer false alarms, ~6x slower)")
+    watcher.add_argument("--security-pass", action="store_true",
+                        help="quick review first, then think again on files that touch auth, cookies, proxies, redirects or TLS")
     watcher.set_defaults(run=cmd_watch)
 
     chat = sub.add_parser("chat", help="open the chat page")
