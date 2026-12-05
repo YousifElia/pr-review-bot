@@ -1,0 +1,164 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 950" width="1600" height="950" role="img" aria-label="pr-review-bot architecture: three flows (away mode, chat, fixing a PR), the parts they share, and the offline evaluation">
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 0 L 10 5 L 0 10 z" fill="#8A8F98"/>
+    </marker>
+    <style>
+      .title { font: 700 28px 'Space Grotesk', 'Segoe UI', Arial, sans-serif; fill: #16202C }
+      .sub { font: 400 15px Inter, 'Segoe UI', Arial, sans-serif; fill: #4A5563 }
+      .lane { font: 700 13px Inter, 'Segoe UI', Arial, sans-serif; fill: #A84C17; letter-spacing: 1.5px }
+      .box { fill: #FBFAF7; stroke: #D3CCBD; stroke-width: 2 }
+      .key { fill: #16202C; stroke: #16202C; stroke-width: 2 }
+      .ext { fill: #E3ECF6; stroke: #2D67A6; stroke-width: 2 }
+      .eval { fill: #FBFAF7; stroke: #D3CCBD; stroke-width: 2; stroke-dasharray: 6 4 }
+      .t { font: 700 17px Inter, 'Segoe UI', Arial, sans-serif; fill: #16202C }
+      .d { font: 400 14px Inter, 'Segoe UI', Arial, sans-serif; fill: #4A5563 }
+      .key-t { font: 700 17px Inter, 'Segoe UI', Arial, sans-serif; fill: #F6F4EF }
+      .key-d { font: 400 14px Inter, 'Segoe UI', Arial, sans-serif; fill: #B9C3CE }
+      .ext-t { font: 700 17px Inter, 'Segoe UI', Arial, sans-serif; fill: #1F4E80 }
+      .foot { font: 400 15px Inter, 'Segoe UI', Arial, sans-serif; fill: #4A5563 }
+      .arr { stroke: #8A8F98; stroke-width: 2.5; fill: none; marker-end: url(#arrow) }
+    </style>
+  </defs>
+  <rect width="1600" height="950" fill="#F6F4EF"/>
+
+  <text class="title" x="40" y="48">pr-review-bot: how the parts fit together</text>
+  <text class="sub" x="40" y="76">Everything runs on one laptop (RTX 4060, 8 GB). GitHub is the only outside service. Blue boxes are outside the code; dark boxes are the key steps.</text>
+
+  <!-- Lane 1: away mode -->
+  <text class="lane" x="40" y="120">1 · WHILE YOU'RE AWAY: THE WATCHER REVIEWS NEW PRS</text>
+  <rect class="ext" x="40" y="132" width="220" height="100" rx="10"/>
+  <text class="ext-t" x="56" y="162">GitHub</text>
+  <text class="d" x="56" y="187">a PR opens or gets</text>
+  <text class="d" x="56" y="207">a new commit</text>
+  <rect class="box" x="300" y="132" width="220" height="100" rx="10"/>
+  <text class="t" x="316" y="162">watcher.py</text>
+  <text class="d" x="316" y="187">polls open PRs every 60 s;</text>
+  <text class="d" x="316" y="207">unchanged (ETag) = free</text>
+  <rect class="box" x="560" y="132" width="220" height="100" rx="10"/>
+  <text class="t" x="576" y="162">jobs.py</text>
+  <text class="d" x="576" y="187">one job per PR + commit:</text>
+  <text class="d" x="576" y="207">never reviews twice</text>
+  <rect class="key" x="820" y="132" width="220" height="100" rx="10"/>
+  <text class="key-t" x="836" y="162">review.py</text>
+  <text class="key-d" x="836" y="187">each file: numbered hunks,</text>
+  <text class="key-d" x="836" y="207">JSON schema, local model</text>
+  <rect class="box" x="1080" y="132" width="220" height="100" rx="10"/>
+  <text class="t" x="1096" y="162">post.py</text>
+  <text class="d" x="1096" y="187">one GitHub review with</text>
+  <text class="d" x="1096" y="207">inline comments + fixes</text>
+  <rect class="ext" x="1340" y="132" width="220" height="100" rx="10"/>
+  <text class="ext-t" x="1356" y="162">GitHub</text>
+  <text class="d" x="1356" y="187">the review appears on</text>
+  <text class="d" x="1356" y="207">the PR's lines</text>
+  <line class="arr" x1="264" y1="182" x2="296" y2="182"/>
+  <line class="arr" x1="524" y1="182" x2="556" y2="182"/>
+  <line class="arr" x1="784" y1="182" x2="816" y2="182"/>
+  <line class="arr" x1="1044" y1="182" x2="1076" y2="182"/>
+  <line class="arr" x1="1304" y1="182" x2="1336" y2="182"/>
+
+  <!-- Lane 2: chat -->
+  <text class="lane" x="40" y="272">2 · WHEN YOU'RE BACK: THE CHATBOT</text>
+  <rect class="ext" x="40" y="284" width="220" height="100" rx="10"/>
+  <text class="ext-t" x="56" y="314">You</text>
+  <text class="d" x="56" y="339">open the chat page;</text>
+  <text class="d" x="56" y="359">ask a question</text>
+  <rect class="box" x="300" y="284" width="220" height="100" rx="10"/>
+  <text class="t" x="316" y="314">chat_app.py</text>
+  <text class="d" x="316" y="339">Gradio page; sums up</text>
+  <text class="d" x="316" y="359">since your last visit</text>
+  <rect class="key" x="560" y="284" width="220" height="100" rx="10"/>
+  <text class="key-t" x="576" y="314">agent.py</text>
+  <text class="key-d" x="576" y="339">tool-calling loop: the</text>
+  <text class="key-d" x="576" y="359">model picks a tool</text>
+  <rect class="box" x="820" y="284" width="220" height="100" rx="10"/>
+  <text class="t" x="836" y="314">6 tools, run by code</text>
+  <text class="d" x="836" y="339">activity, review, PR list,</text>
+  <text class="d" x="836" y="359">code search, review, fix</text>
+  <rect class="box" x="1080" y="284" width="220" height="100" rx="10"/>
+  <text class="t" x="1096" y="314">Needs attention</text>
+  <text class="d" x="1096" y="339">security, critical, major</text>
+  <text class="d" x="1096" y="359">go first: code decides</text>
+  <rect class="ext" x="1340" y="284" width="220" height="100" rx="10"/>
+  <text class="ext-t" x="1356" y="314">You</text>
+  <text class="d" x="1356" y="339">get the answer; every</text>
+  <text class="d" x="1356" y="359">tool call is shown</text>
+  <line class="arr" x1="264" y1="334" x2="296" y2="334"/>
+  <line class="arr" x1="524" y1="334" x2="556" y2="334"/>
+  <line class="arr" x1="784" y1="334" x2="816" y2="334"/>
+  <line class="arr" x1="1044" y1="334" x2="1076" y2="334"/>
+  <line class="arr" x1="1304" y1="334" x2="1336" y2="334"/>
+
+  <!-- Lane 3: fixing a PR -->
+  <text class="lane" x="40" y="424">3 · FIXING A PR: THE MODEL PROPOSES, A PERSON COMMITS</text>
+  <rect class="ext" x="40" y="436" width="220" height="100" rx="10"/>
+  <text class="ext-t" x="56" y="466">You</text>
+  <text class="d" x="56" y="491">“Fix PR #5.”</text>
+  <rect class="box" x="300" y="436" width="220" height="100" rx="10"/>
+  <text class="t" x="316" y="466">fixer.propose</text>
+  <text class="d" x="316" y="491">the model rewrites the</text>
+  <text class="d" x="316" y="511">flagged lines (up to 3)</text>
+  <rect class="box" x="560" y="436" width="220" height="100" rx="10"/>
+  <text class="t" x="576" y="466">Checks</text>
+  <text class="d" x="576" y="491">patched file must parse;</text>
+  <text class="d" x="576" y="511">diff shown, no change yet</text>
+  <rect class="key" x="820" y="436" width="220" height="100" rx="10"/>
+  <text class="key-t" x="836" y="466">You type apply</text>
+  <text class="key-d" x="836" y="491">handled by the page,</text>
+  <text class="key-d" x="836" y="511">never by the model</text>
+  <rect class="box" x="1080" y="436" width="220" height="100" rx="10"/>
+  <text class="t" x="1096" y="466">fixer.apply</text>
+  <text class="d" x="1096" y="491">commits via GitHub's API;</text>
+  <text class="d" x="1096" y="511">no forks, no moved branch</text>
+  <rect class="ext" x="1340" y="436" width="220" height="100" rx="10"/>
+  <text class="ext-t" x="1356" y="466">GitHub</text>
+  <text class="d" x="1356" y="491">new commit on the PR;</text>
+  <text class="d" x="1356" y="511">the watcher re-reviews it</text>
+  <line class="arr" x1="264" y1="486" x2="296" y2="486"/>
+  <line class="arr" x1="524" y1="486" x2="556" y2="486"/>
+  <line class="arr" x1="784" y1="486" x2="816" y2="486"/>
+  <line class="arr" x1="1044" y1="486" x2="1076" y2="486"/>
+  <line class="arr" x1="1304" y1="486" x2="1336" y2="486"/>
+
+  <!-- Shared parts -->
+  <text class="lane" x="40" y="586">SHARED BY ALL THREE</text>
+  <rect class="box" x="40" y="598" width="480" height="120" rx="10"/>
+  <text class="t" x="56" y="628">store.py · data/prbot.sqlite</text>
+  <text class="d" x="56" y="653">reviews, comments, the activity log and state;</text>
+  <text class="d" x="56" y="673">the watcher writes it, the chat page reads it,</text>
+  <text class="d" x="56" y="693">so "what happened?" is a database query</text>
+  <rect class="box" x="560" y="598" width="480" height="120" rx="10"/>
+  <text class="t" x="576" y="628">rag.py · data/index.sqlite</text>
+  <text class="d" x="576" y="653">functions and classes cut with ast, embedded with</text>
+  <text class="d" x="576" y="673">qwen3-embedding, plus FTS5 keywords and names (RRF);</text>
+  <text class="d" x="576" y="693">for search_code; reviews skip it unless --rag</text>
+  <rect class="box" x="1080" y="598" width="480" height="120" rx="10"/>
+  <text class="t" x="1096" y="628">llm.py → Ollama on the GPU</text>
+  <text class="d" x="1096" y="653">qwen3.5:4b: reviews, chat and fixes (temperature 0, 8K)</text>
+  <text class="d" x="1096" y="673">qwen3-embedding:0.6b: the code index</text>
+  <text class="d" x="1096" y="693">options: --think, --security-pass (both use thinking)</text>
+
+  <!-- Evaluation -->
+  <text class="lane" x="40" y="768">EVALUATION (OFFLINE; NOTHING IS POSTED)</text>
+  <rect class="eval" x="40" y="780" width="350" height="100" rx="10"/>
+  <text class="t" x="56" y="810">eval/answer_key.json</text>
+  <text class="d" x="56" y="835">43 PRs: 28 planted bugs (10 security)</text>
+  <text class="d" x="56" y="855">and 15 clean PRs</text>
+  <rect class="eval" x="430" y="780" width="350" height="100" rx="10"/>
+  <text class="t" x="446" y="810">bakeoff/eval_run.py</text>
+  <text class="d" x="446" y="835">8 settings × 43 PRs, nothing posted;</text>
+  <text class="d" x="446" y="855">saves every review, can --resume</text>
+  <rect class="eval" x="820" y="780" width="350" height="100" rx="10"/>
+  <text class="t" x="836" y="810">Judge: mimo-v2.6:9b</text>
+  <text class="d" x="836" y="835">answers two yes/no questions;</text>
+  <text class="d" x="836" y="855">code turns them into a verdict</text>
+  <rect class="eval" x="1210" y="780" width="350" height="100" rx="10"/>
+  <text class="t" x="1226" y="810">ci_vs_bot.py · labels_to_check.py</text>
+  <text class="d" x="1226" y="835">requests' own CI vs the bot;</text>
+  <text class="d" x="1226" y="855">a blind checklist for a person</text>
+  <line class="arr" x1="394" y1="830" x2="426" y2="830"/>
+  <line class="arr" x1="784" y1="830" x2="816" y2="830"/>
+  <line class="arr" x1="1174" y1="830" x2="1206" y2="830"/>
+
+  <text class="foot" x="40" y="925">Ground rules: $0 (no paid APIs or cloud GPUs) · the model runs on the laptop · only a person typing apply commits code · the bot never runs a PR's code · the token stays in .env</text>
+</svg>

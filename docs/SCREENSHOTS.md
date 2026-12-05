@@ -25,6 +25,18 @@ Before you start: Ollama running, then in the project folder:
 | 13 | Challenges / observations | 3–4 lines from `docs/OBSERVATIONS.md`: invented time windows, context dilution, the persuasive PR description, the lenient judge | Slide text |
 | 14 | Distillation and fine-tuning | (Phase 6, for the report) | — |
 
+More pictures, not in the deck, are in `docs/screenshots/examples/`:
+
+| Picture | What it shows | How |
+|---|---|---|
+| `github_pr1_security_caught.png` | A security bug caught: credentials kept on a redirect to another host, critical comment on the right line | `scripts/take_screenshots.py examples` |
+| `github_pr6_cve_missed.png` | A security bug missed: the CVE-2024-47081 replay, which the bot calls a fix | same |
+| `github_pr8_suggested_fix.png` | A one-click "Suggested change" on the right line (HTTP 500 no longer raises) | same |
+| `github_pr11_clean_no_problems.png` | A clean PR left alone: "No problems found in 1 file" | same |
+| `distill_training_example.png` | One distillation training example: the prompt the 4B model sees, the answer it learns, the three checks | `scripts/distill_example_figure.py data\distill\run1 "httpcore/_synchronization.py::AsyncEvent.wait"` |
+
+The `examples` group never retakes the deck's pictures. Retaking those (`github`) changes their "x days ago" text, so only do it if a slide needs a new picture.
+
 Tips:
 - Hide the token: never screenshot `.env`, GitHub's token page, or a terminal that printed it (nothing in this project prints it).
 - Most rows are now taken by `scripts/take_screenshots.py` (see the README). Close any other tab showing the chat page first: every page load counts as a visit and can use up the "while you were away" window.

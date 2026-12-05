@@ -3,7 +3,7 @@
 A local AI code reviewer for GitHub pull requests (LLM course project).
 It watches a repo, reviews new PRs with a local model (Ollama) while you're away, posts inline comments and suggested fixes, and lets you ask a chatbot what it did.
 
-**Status:** Phase 0, setup and model bake-off. See [docs/PLAN.md](docs/PLAN.md), [docs/DECISIONS.md](docs/DECISIONS.md) and [docs/OBSERVATIONS.md](docs/OBSERVATIONS.md).
+**Status (Sat Dec 5):** works end to end (away mode, chat, fixes) and is measured on a 43-PR eval set. Still to come: Phase 6 items 3–4 (distillation, whose training data is being made; a hand-written grammar) and the one-page report. How it's built: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). See also [docs/PLAN.md](docs/PLAN.md), [docs/DECISIONS.md](docs/DECISIONS.md) and [docs/OBSERVATIONS.md](docs/OBSERVATIONS.md).
 
 ## Setup (Windows)
 
@@ -15,9 +15,11 @@ It watches a repo, reviews new PRs with a local model (Ollama) while you're away
    `requirements.lock.txt` lists the exact versions we tested with.
 2. Ollama 0.40 or newer, with the models:
    ```powershell
-   ollama pull qwen3:8b
-   ollama pull qwen3-embedding:0.6b
+   ollama pull qwen3.5:4b              # reviews and chat (the default)
+   ollama pull qwen3-embedding:0.6b    # the code index
+   ollama pull mimo-v2.6:9b-q4_K_M     # only for the eval's judge
    ```
+   The eval also compares `qwen3:8b` and `bonsai-2:9b`; pull those to run every setting.
 3. Copy `.env.example` to `.env` and fill in `GITHUB_TOKEN` and `GITHUB_REPO`. Never commit `.env`.
 4. Check everything works (never prints the token):
    ```powershell
@@ -88,9 +90,23 @@ The deck for Mon Dec 7 is a Claude slides artifact; it downloads as .pptx or PDF
 .venv\Scripts\python -m pip install playwright             # once; only needed for screenshots
 .venv\Scripts\python scripts\take_screenshots.py github    # GitHub pages, opened signed out
 .venv\Scripts\python scripts\take_screenshots.py chat      # needs Ollama and the chat page running
+.venv\Scripts\python scripts\take_screenshots.py examples  # more GitHub pictures, not in the deck (docs/screenshots/examples/)
+.venv\Scripts\python scripts\distill_example_figure.py data\distill\run1 "httpcore/_synchronization.py::AsyncEvent.wait"   # one training example as a picture
 ```
 
 Close any other tab showing the chat page first: every page load counts as a visit and can use up the "while you were away" window. Chat answers change from run to run, so look at every picture before using it.
+
+## Training data for a fine-tuned reviewer (Phase 6, distillation)
+
+```powershell
+.venv\Scripts\python -m distill.sources                                   # usable functions, and what the copy guard dropped
+.venv\Scripts\python -m distill.plant --jobs 30 --out data\distill\pilot    # a pilot: 30 functions (about 30 min)
+.venv\Scripts\python -m distill.plant --jobs 1300 --out data\distill\run1   # the full run: overnight; resumes if stopped, pauses on battery; run one copy only
+.venv\Scripts\python -m distill.verify data\distill\pilot --blind --out-name checked-blind.jsonl   # look at a run's bugs again
+.venv\Scripts\python -m distill.build_dataset data\distill\run1           # train.jsonl, val.jsonl and preview.md
+```
+
+A teacher model (`mimo-v2.6`, thinking briefly) adds one realistic bug to a function from another installed package, never from `requests` (the eval repo), and writes the review comment plus a PR title and description that don't give the bug away. Code checks every answer, and the teacher takes a quick second look at each bug without seeing its comment, to drop edits that don't actually break anything. The same change backwards (a correct fix) and harmless edits (comments, docstrings, a renamed local, proven harmless by comparing syntax trees) become examples where the right review is empty. Every example is built with the reviewer's own prompt code, so the fine-tuned model trains on exactly the text it sees when reviewing. Keep the charger in and the lid open during a run. Why it's built this way: D52–D53 in [docs/DECISIONS.md](docs/DECISIONS.md); the pilots: `bakeoff/results/distill-pilots-2026-12-05.md`.
 
 ## Model bake-off (Phase 0)
 

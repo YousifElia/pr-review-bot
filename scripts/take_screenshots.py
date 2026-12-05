@@ -9,8 +9,9 @@ Then, with Ollama and the chat page running (python -m prbot chat):
     .venv\\Scripts\\python scripts\\take_screenshots.py           # all of them
     .venv\\Scripts\\python scripts\\take_screenshots.py github    # GitHub pages only (no model needed)
     .venv\\Scripts\\python scripts\\take_screenshots.py chat      # the chat page only
+    .venv\\Scripts\\python scripts\\take_screenshots.py examples  # more GitHub pictures, not in the deck
 
-Pictures go to docs/screenshots/ at twice the screen resolution. GitHub pages are opened
+Pictures go to docs/screenshots/ (the extra ones to docs/screenshots/examples/) at twice the screen resolution. GitHub pages are opened
 signed out (the demo repo is public), so nothing private can show. Chat answers come from the
 model and change a little from run to run: look at every picture before it goes on a slide.
 
@@ -49,8 +50,8 @@ TALL_CHAT = """
 
 
 def save(page: Page, name: str, box: dict) -> None:
-    OUT.mkdir(parents=True, exist_ok=True)
     path = OUT / f"{name}.png"
+    path.parent.mkdir(parents=True, exist_ok=True)
     page.screenshot(path=path, clip=box, full_page=True)
     print(f"saved {path.relative_to(ROOT)} ({box['width']:.0f} x {box['height']:.0f} px, shown at 2x)")
 
@@ -92,6 +93,23 @@ def github_shots(browser) -> None:
     # The end of that loop, big enough to read on a slide: the commit made by typing apply, then the re-review.
     commit = page.locator(".js-timeline-item", has_text="Fix review findings").last
     save(page, "github_pr5_after_apply", around(commit, bot_reviews().last))
+    page.close()
+
+
+def example_shots(browser) -> None:
+    """More GitHub pictures for the team, kept apart so the deck's pictures stay as they are."""
+    page = browser.new_page(viewport={"width": 1280, "height": 2400}, device_scale_factor=2)
+
+    def review_of(pr: int, name: str) -> None:
+        page.goto(f"{REPO_URL}/pull/{pr}", wait_until="load")
+        page.wait_for_timeout(2500)
+        review = page.locator(".js-timeline-item", has=page.locator('[id^="pullrequestreview-"]')).first
+        save(page, f"examples/{name}", around(review))
+
+    review_of(1, "github_pr1_security_caught")    # credentials kept on redirects to another host: caught
+    review_of(6, "github_pr6_cve_missed")          # a real CVE fix undone: the bot repeats the PR's claim
+    review_of(8, "github_pr8_suggested_fix")       # a one-click "suggested change" on the right line
+    review_of(11, "github_pr11_clean_no_problems")  # a clean PR left alone
     page.close()
 
 
@@ -180,6 +198,8 @@ def main(groups: list[str]) -> None:
         browser = p.chromium.launch(channel="chrome", headless=True)
         if "github" in groups:
             github_shots(browser)
+        if "examples" in groups:
+            example_shots(browser)
         if "chat" in groups:
             chat_shots(browser)
         browser.close()

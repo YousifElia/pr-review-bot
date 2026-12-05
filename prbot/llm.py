@@ -39,7 +39,8 @@ class Ollama:
         return self._capabilities
 
     def chat(self, messages: list[dict], schema: dict | None = None, think: bool = False,
-             temperature: float = 0.0, tools: list[dict] | None = None) -> ChatResult:
+             temperature: float = 0.0, tools: list[dict] | None = None,
+             num_predict: int | None = None) -> ChatResult:
         body: dict = {
             "model": self.model,
             "messages": messages,
@@ -48,6 +49,8 @@ class Ollama:
             # and a different value from one call to the next makes it reload the model.
             "options": {"temperature": temperature, "seed": 42, "num_ctx": self.num_ctx},
         }
+        if num_predict is not None:  # a cap on the tokens generated, thinking included
+            body["options"]["num_predict"] = num_predict
         if schema is not None:
             body["format"] = schema  # Ollama compiles this into a grammar (constrained decoding)
         if tools:
