@@ -112,7 +112,7 @@ ollama pull qwen3.5:4b              # reviews and chat (3.3 GB)
 ollama pull qwen3-embedding:0.6b    # the code index (0.6 GB)
 ```
 
-Only for the evaluation or for making training data: `ollama pull mimo-v2.6:9b-q4_K_M` (6.6 GB). The eval also compares `qwen3:8b` and `bonsai-2:9b`.
+Only for the evaluation or for making training data: `ollama pull mimo-v2.6:9b-q4_K_M` (6.6 GB). The eval also compares `qwen3:8b`, `bonsai-2:9b` and [the fine-tuned model](#use-the-trained-model), and skips any you don't have.
 
 ### 5. Choose a repository to review, and make a GitHub token
 
@@ -209,10 +209,10 @@ It needs the judge model (`ollama pull mimo-v2.6:9b-q4_K_M`). Keep the charger i
 
 ```powershell
 .venv\Scripts\python bakeoff\eval_run.py --quick    # only the default setting
-.venv\Scripts\python bakeoff\eval_run.py            # all 8 settings: about 50 min of reviews, then about 2 h of judging
+.venv\Scripts\python bakeoff\eval_run.py            # all 9 settings: about 50 min of reviews, then about 2 h 15 min of judging
 ```
 
-The report goes to `bakeoff\results\eval-<date>.md`. The committed answer key matches the pull request numbers on `YousifElia/requests-review-demo`; on your own fork, the planting script writes a new one.
+A setting whose model isn't in Ollama is skipped, and the run says which. With `--quick` or `--only`, a missing model stops the run before any review. The report goes to `bakeoff\results\eval-<date>.md`. The committed answer key matches the pull request numbers on `YousifElia/requests-review-demo`; on your own fork, the planting script writes a new one.
 
 ## Fine-tune the reviewer (distillation)
 
@@ -240,9 +240,10 @@ move $HOME\Downloads\pr-reviewer-Q4_K_M.gguf data\distill\model\
 ollama create pr-reviewer-4b -f distill\pr-reviewer.Modelfile   # same renderer, parser and settings as qwen3.5:4b
 ollama show pr-reviewer-4b                                       # must list "thinking" under Capabilities
 .venv\Scripts\python -m prbot review 3 --model pr-reviewer-4b
+.venv\Scripts\python bakeoff\eval_run.py --only 0,8              # it and the default on the 43 eval PRs (about 35 min)
 ```
 
-Every command that takes `--model` (`review`, `watch`, `chat`, `ask`, `fix`) can use it.
+Every command that takes `--model` (`review`, `watch`, `chat`, `ask`, `fix`) can use it. The eval command puts it next to the default in one report: about 3 min of reviews, then about 30 min of judging, and it needs the judge model (step 10). Compare bugs explained (the default: 12 of 28) and clean PRs flagged (the default: 4 of 15).
 
 ### Make your own training data (optional, a night of GPU time)
 
@@ -279,12 +280,15 @@ The teacher thinks briefly and writes the review comment plus a PR title and des
 
 ```powershell
 .venv\Scripts\python bakeoff\eval_run.py --only 0,2,7   # some settings: the default, thinking everywhere, the security pass
+.venv\Scripts\python bakeoff\eval_run.py --only 0,8     # the default and the fine-tuned model, side by side
 .venv\Scripts\python bakeoff\eval_run.py --resume bakeoff\results\eval-<stamp>.jsonl   # finish a run that stopped (each review is saved as it's done)
 .venv\Scripts\python bakeoff\ci_vs_bot.py bakeoff\results\eval-<stamp>.jsonl           # requests' own CI tests vs the bot, PR by PR
 .venv\Scripts\python bakeoff\labels_to_check.py bakeoff\results\eval-<stamp>.jsonl     # checklist for a person to label (eval\labels_to_check.md)
 .venv\Scripts\python bakeoff\labels_to_check.py --merge eval\labels_to_check.md --by "Your name"   # add those labels, see how the judge did
 .venv\Scripts\python bakeoff\bakeoff.py qwen3:8b bonsai-2:9b                           # the model bake-off: 4 small diffs per model
 ```
+
+Setting numbers for `--only`: 0 the default, 1 RAG, 2 thinking, 3 RAG + thinking, 4 PR text hidden, 5 `qwen3:8b`, 6 `bonsai-2:9b`, 7 the security pass, 8 the fine-tuned model.
 
 The eval set is described in `eval/`: `planted_bugs.json` (the changes), `answer_key.json` (where each bug is) and `judge_labels.json` (reference labels for checking the judge; each says who wrote it).
 
@@ -303,7 +307,7 @@ Close any other tab showing the chat page first: every page load counts as a vis
 **Tests and the secrets check:**
 
 ```powershell
-.venv\Scripts\python -m pytest                  # 108 tests, no models or network needed
+.venv\Scripts\python -m pytest                  # 112 tests, no models or network needed
 .venv\Scripts\python scripts\check_secrets.py   # fails if a token is anywhere but .env; run it before every commit
 ```
 

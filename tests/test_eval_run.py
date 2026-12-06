@@ -78,3 +78,48 @@ def test_a_label_with_the_whole_comment_matches_only_that_comment():
     assert eval_run.label_matches(opening_words, "b", skip) and eval_run.label_matches(opening_words, "b", overlap)
     assert eval_run.label_matches(whole, "b", skip) and not eval_run.label_matches(whole, "b", overlap)
     assert not eval_run.label_matches(whole, "another-bug", skip)
+
+
+def test_the_fine_tuned_setting_is_the_default_with_only_the_model_changed():
+    default, fine_tuned = eval_run.SETTINGS[0], eval_run.SETTINGS[8]  # the README's --only 0,8
+    assert fine_tuned[1] == "pr-reviewer-4b" and fine_tuned[2:] == default[2:]
+
+
+def test_installed_models_are_read_from_ollama_with_their_tags(monkeypatch):
+    def tags(url, timeout):
+        assert url == "http://localhost:11434/api/tags"
+        return httpx.Response(200, json={"models": [{"name": "qwen3.5:4b"}, {"name": "pr-reviewer-4b:latest"}]},
+                              request=httpx.Request("GET", url))
+
+    monkeypatch.setattr(eval_run.httpx, "get", tags)
+    assert eval_run.installed_models("http://localhost:11434/") == {"qwen3.5:4b", "pr-reviewer-4b:latest"}
+    assert eval_run.full_name("pr-reviewer-4b") == "pr-reviewer-4b:latest"  # how the setting finds it
+    assert eval_run.full_name("qwen3.5:4b") == "qwen3.5:4b"
+
+    def offline(*args, **kwargs):
+        raise httpx.ConnectError("offline")
+
+    monkeypatch.setattr(eval_run.httpx, "get", offline)
+    with pytest.raises(SystemExit, match="Can't reach Ollama at http://localhost:11434"):
+        eval_run.installed_models("http://localhost:11434")
+
+
+ALL_BUT_THE_FINE_TUNED = {"qwen3.5:4b", "qwen3:8b", "bonsai-2:9b"}
+
+
+def test_the_full_run_skips_settings_whose_model_is_missing(capsys):
+    assert eval_run.keep_installed(eval_run.SETTINGS, ALL_BUT_THE_FINE_TUNED, chosen=False) == eval_run.SETTINGS[:8]
+    assert "setting 8, pr-reviewer-4b (fine-tuned qwen3.5:4b): train it in Colab" in capsys.readouterr().out
+    installed = ALL_BUT_THE_FINE_TUNED | {"pr-reviewer-4b:latest"}  # after `ollama create pr-reviewer-4b`
+    assert eval_run.keep_installed(eval_run.SETTINGS, installed, chosen=False) == eval_run.SETTINGS
+    assert capsys.readouterr().out == ""
+    with pytest.raises(SystemExit, match="ollama pull qwen3.5:4b"):  # nothing left to run
+        eval_run.keep_installed(eval_run.SETTINGS[:5], {"qwen3:8b"}, chosen=False)
+
+
+def test_settings_picked_by_hand_stop_before_any_review_if_a_model_is_missing():
+    picked = [eval_run.SETTINGS[0], eval_run.SETTINGS[8]]  # --only 0,8
+    with pytest.raises(SystemExit, match='"Use the trained model"') as stopped:
+        eval_run.keep_installed(picked, ALL_BUT_THE_FINE_TUNED, chosen=True)
+    assert "setting 0" not in str(stopped.value)  # only the missing one is listed
+    assert eval_run.keep_installed(picked, ALL_BUT_THE_FINE_TUNED | {"pr-reviewer-4b:latest"}, chosen=True) == picked

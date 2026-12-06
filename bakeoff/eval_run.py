@@ -8,8 +8,9 @@ For each setting, every eval PR in eval/answer_key.json is reviewed, then:
   flagged     clean PRs that got any comment (false alarms)
 Also records whether requests' own CI tests failed on each PR, to compare with the bot.
 
-    .venv\\Scripts\\python bakeoff\\eval_run.py            all settings (hours for 43 PRs: thinking is slow)
-    .venv\\Scripts\\python bakeoff\\eval_run.py --quick    the default setting only
+    .venv\\Scripts\\python bakeoff\\eval_run.py              every setting whose model is installed (hours: thinking is slow)
+    .venv\\Scripts\\python bakeoff\\eval_run.py --quick      the default setting only
+    .venv\\Scripts\\python bakeoff\\eval_run.py --only 0,8   the default and the fine-tuned model, side by side
     .venv\\Scripts\\python bakeoff\\eval_run.py --resume bakeoff\\results\\eval-<date_time>.jsonl   finish a stopped run
 
 Writes bakeoff/results/eval-<date_time>.jsonl as it goes (one line per review), then the judged .jsonl and .md.
@@ -37,6 +38,7 @@ from prbot.review import review_pull  # noqa: E402
 from prbot.watcher import keep_awake  # noqa: E402
 
 LINE_WINDOW = 3
+FINE_TUNED = "pr-reviewer-4b"  # qwen3.5:4b after distillation (distill/train_reviewer.ipynb), imported into Ollama
 SETTINGS = [
     # label, model, retrieval mode (None = off), thinking, hide the PR title and description,
     # security pass (quick review, then thinking only on security-sensitive files; D48).
@@ -52,6 +54,9 @@ SETTINGS = [
     ("bonsai-2:9b", "bonsai-2:9b", None, False, False, False),
     # Phase 6 (added Dec 3): compare with the default (no thinking) and "thinking" (thinking everywhere).
     ("qwen3.5:4b, security pass", "qwen3.5:4b", None, False, False, True),
+    # Phase 6 item 3 (added Dec 6): the default setting with the fine-tuned model. Added last, so the
+    # numbers of the settings above stay the same for --only.
+    (f"{FINE_TUNED} (fine-tuned qwen3.5:4b)", FINE_TUNED, None, False, False, False),
 ]
 CI_CACHE = ROOT / "data" / "ci_cache.json"  # finished CI results per commit: they never change
 LABELS = ROOT / "eval" / "judge_labels.json"  # reference labels for checking the judge, each with its writer
@@ -216,6 +221,44 @@ def judge_agreement(rows: list[dict], labels: list[dict] | None = None) -> str:
         for by, pairs in graded.items()) + ".")
 
 
+def full_name(model: str) -> str:
+    """Ollama's name for a model: a name without a tag means ":latest" (`ollama create pr-reviewer-4b`
+    is listed as pr-reviewer-4b:latest)."""
+    return model if ":" in model else f"{model}:latest"
+
+
+def installed_models(ollama_url: str) -> set[str]:
+    """The full names of the models Ollama has."""
+    try:
+        r = httpx.get(f"{ollama_url.rstrip('/')}/api/tags", timeout=10)
+        r.raise_for_status()
+    except httpx.HTTPError as exc:
+        raise SystemExit(f"Can't reach Ollama at {ollama_url}: start the Ollama app and try again ({exc})") from None
+    return {full_name(m["name"]) for m in r.json().get("models", [])}
+
+
+def how_to_get(model: str) -> str:
+    if model == FINE_TUNED:
+        return 'train it in Colab, then import it into Ollama (README.md, "Use the trained model")'
+    return f"ollama pull {model}"
+
+
+def keep_installed(settings: list[tuple], installed: set[str], chosen: bool) -> list[tuple]:
+    """The settings whose model Ollama has (installed: full names). chosen = picked by hand with --only
+    or --quick: then a missing model stops the run before any review, not when its setting comes up
+    an hour in. The full run skips those settings and says which, as some models are optional
+    (qwen3:8b, bonsai-2:9b, the fine-tuned one); it stops only if none are left."""
+    missing = [st for st in settings if full_name(st[1]) not in installed]
+    if not missing:
+        return settings
+    listed = "\n".join(f"  setting {SETTINGS.index(st)}, {st[0]}: {how_to_get(st[1])}" for st in missing)
+    kept = [st for st in settings if st not in missing]
+    if chosen or not kept:
+        raise SystemExit(f"Ollama doesn't have the model for these settings, so nothing was run:\n{listed}")
+    print(f"Skipping these settings, as Ollama doesn't have their model:\n{listed}\n", flush=True)
+    return kept
+
+
 def run() -> None:
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(encoding="utf-8")
@@ -228,12 +271,6 @@ def run() -> None:
     args = parser.parse_args()
 
     s = load_settings(require_github=False)
-    gh = GitHub(s.github_repo, s.github_token)
-    index = CodeIndex(INDEX_PATH, OllamaEmbedder(s.ollama_url, s.embed_model))
-    key = [k for k in json.loads((ROOT / "eval" / "answer_key.json").read_text(encoding="utf-8")) if k.get("eval", True)]
-    why = {b["id"]: b.get("why_it_is_a_bug", "") for b in json.loads((ROOT / "eval" / "planted_bugs.json").read_text(encoding="utf-8"))}
-    pulls = {k["pr"]: gh.pull(k["pr"]) for k in key}
-
     rows: list[dict] = []
     if args.rejudge:
         rows = [json.loads(line) for line in Path(args.rejudge).read_text(encoding="utf-8").splitlines() if line]
@@ -243,6 +280,14 @@ def run() -> None:
         settings = [SETTINGS[int(i)] for i in args.only.split(",")]
     else:
         settings = SETTINGS[:1] if args.quick else SETTINGS
+    if not args.rejudge:  # checked first, before the 43 pull requests are fetched
+        settings = keep_installed(settings, installed_models(s.ollama_url), chosen=bool(args.only or args.quick))
+
+    gh = GitHub(s.github_repo, s.github_token)
+    index = CodeIndex(INDEX_PATH, OllamaEmbedder(s.ollama_url, s.embed_model))
+    key = [k for k in json.loads((ROOT / "eval" / "answer_key.json").read_text(encoding="utf-8")) if k.get("eval", True)]
+    why = {b["id"]: b.get("why_it_is_a_bug", "") for b in json.loads((ROOT / "eval" / "planted_bugs.json").read_text(encoding="utf-8"))}
+    pulls = {k["pr"]: gh.pull(k["pr"]) for k in key}
 
     if args.resume:
         if args.rejudge:
