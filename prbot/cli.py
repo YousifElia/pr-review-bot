@@ -7,7 +7,8 @@
     python -m prbot review 3 --post   ...post it on GitHub as one review, and log it
     python -m prbot watch             away mode: review every new PR or commit (dry run)
     python -m prbot watch --post      ...and post those reviews on GitHub
-    python -m prbot chat              the chat page at http://127.0.0.1:7860
+    python -m prbot watch --new-only  leave the PRs already open alone; only new PRs and commits
+    python -m prbot chat             the chat page at http://127.0.0.1:7860
     python -m prbot ask "question"    one question to the chatbot, from the terminal
     python -m prbot fix 4             propose a fix for the bot's findings on PR #4 (changes nothing)
     python -m prbot fix 4 --apply     commit that proposed fix to the PR's branch
@@ -141,6 +142,8 @@ def cmd_watch(args: argparse.Namespace) -> None:
     retriever = make_retriever(s, args.rag)
     llm.capabilities()  # stops right away if the model isn't downloaded
     mode = "posting reviews" if args.post else "dry run, nothing is posted"
+    if args.new_only:
+        mode += "; only new PRs and commits"
 
     def review(pr: dict) -> None:
         try:
@@ -157,7 +160,8 @@ def cmd_watch(args: argparse.Namespace) -> None:
           flush=True)
     try:
         watch(gh, store, review, interval=args.interval, once=args.once, describe=f" with {model} ({mode})",
-              log=lambda msg: print(f"{datetime.now():%H:%M} {msg}", flush=True), posting=args.post)
+              log=lambda msg: print(f"{datetime.now():%H:%M} {msg}", flush=True), posting=args.post,
+              new_only=args.new_only)
     except KeyboardInterrupt:
         print("Stopped.")
 
@@ -258,6 +262,8 @@ def main(argv: list[str] | None = None) -> None:
     watcher.add_argument("--post", action="store_true", help="post the reviews on GitHub (default: dry run)")
     watcher.add_argument("--interval", type=int, default=60, help="seconds between checks (default 60)")
     watcher.add_argument("--once", action="store_true", help="check once and exit")
+    watcher.add_argument("--new-only", action="store_true",
+                         help="leave the PRs already open alone; review only new PRs and new commits")
     watcher.add_argument("--model", help=model_help)
     watcher.add_argument("--rag", action="store_true", help="include related code from the index (worse on our eval set)")
     watcher.add_argument("--think", action="store_true", help="let the model reason first (fewer false alarms, ~6x slower)")

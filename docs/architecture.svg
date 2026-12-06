@@ -1,164 +1,110 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 950" width="1600" height="950" role="img" aria-label="pr-review-bot architecture: three flows (away mode, chat, fixing a PR), the parts they share, and the offline evaluation">
-  <defs>
-    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
-      <path d="M 0 0 L 10 5 L 0 10 z" fill="#8A8F98"/>
-    </marker>
-    <style>
-      .title { font: 700 28px 'Space Grotesk', 'Segoe UI', Arial, sans-serif; fill: #16202C }
-      .sub { font: 400 15px Inter, 'Segoe UI', Arial, sans-serif; fill: #4A5563 }
-      .lane { font: 700 13px Inter, 'Segoe UI', Arial, sans-serif; fill: #A84C17; letter-spacing: 1.5px }
-      .box { fill: #FBFAF7; stroke: #D3CCBD; stroke-width: 2 }
-      .key { fill: #16202C; stroke: #16202C; stroke-width: 2 }
-      .ext { fill: #E3ECF6; stroke: #2D67A6; stroke-width: 2 }
-      .eval { fill: #FBFAF7; stroke: #D3CCBD; stroke-width: 2; stroke-dasharray: 6 4 }
-      .t { font: 700 17px Inter, 'Segoe UI', Arial, sans-serif; fill: #16202C }
-      .d { font: 400 14px Inter, 'Segoe UI', Arial, sans-serif; fill: #4A5563 }
-      .key-t { font: 700 17px Inter, 'Segoe UI', Arial, sans-serif; fill: #F6F4EF }
-      .key-d { font: 400 14px Inter, 'Segoe UI', Arial, sans-serif; fill: #B9C3CE }
-      .ext-t { font: 700 17px Inter, 'Segoe UI', Arial, sans-serif; fill: #1F4E80 }
-      .foot { font: 400 15px Inter, 'Segoe UI', Arial, sans-serif; fill: #4A5563 }
-      .arr { stroke: #8A8F98; stroke-width: 2.5; fill: none; marker-end: url(#arrow) }
-    </style>
-  </defs>
-  <rect width="1600" height="950" fill="#F6F4EF"/>
-
-  <text class="title" x="40" y="48">pr-review-bot: how the parts fit together</text>
-  <text class="sub" x="40" y="76">Everything runs on one laptop (RTX 4060, 8 GB). GitHub is the only outside service. Blue boxes are outside the code; dark boxes are the key steps.</text>
-
-  <!-- Lane 1: away mode -->
-  <text class="lane" x="40" y="120">1 · WHILE YOU'RE AWAY: THE WATCHER REVIEWS NEW PRS</text>
-  <rect class="ext" x="40" y="132" width="220" height="100" rx="10"/>
-  <text class="ext-t" x="56" y="162">GitHub</text>
-  <text class="d" x="56" y="187">a PR opens or gets</text>
-  <text class="d" x="56" y="207">a new commit</text>
-  <rect class="box" x="300" y="132" width="220" height="100" rx="10"/>
-  <text class="t" x="316" y="162">watcher.py</text>
-  <text class="d" x="316" y="187">polls open PRs every 60 s;</text>
-  <text class="d" x="316" y="207">unchanged (ETag) = free</text>
-  <rect class="box" x="560" y="132" width="220" height="100" rx="10"/>
-  <text class="t" x="576" y="162">jobs.py</text>
-  <text class="d" x="576" y="187">one job per PR + commit:</text>
-  <text class="d" x="576" y="207">never reviews twice</text>
-  <rect class="key" x="820" y="132" width="220" height="100" rx="10"/>
-  <text class="key-t" x="836" y="162">review.py</text>
-  <text class="key-d" x="836" y="187">each file: numbered hunks,</text>
-  <text class="key-d" x="836" y="207">JSON schema, local model</text>
-  <rect class="box" x="1080" y="132" width="220" height="100" rx="10"/>
-  <text class="t" x="1096" y="162">post.py</text>
-  <text class="d" x="1096" y="187">one GitHub review with</text>
-  <text class="d" x="1096" y="207">inline comments + fixes</text>
-  <rect class="ext" x="1340" y="132" width="220" height="100" rx="10"/>
-  <text class="ext-t" x="1356" y="162">GitHub</text>
-  <text class="d" x="1356" y="187">the review appears on</text>
-  <text class="d" x="1356" y="207">the PR's lines</text>
-  <line class="arr" x1="264" y1="182" x2="296" y2="182"/>
-  <line class="arr" x1="524" y1="182" x2="556" y2="182"/>
-  <line class="arr" x1="784" y1="182" x2="816" y2="182"/>
-  <line class="arr" x1="1044" y1="182" x2="1076" y2="182"/>
-  <line class="arr" x1="1304" y1="182" x2="1336" y2="182"/>
-
-  <!-- Lane 2: chat -->
-  <text class="lane" x="40" y="272">2 · WHEN YOU'RE BACK: THE CHATBOT</text>
-  <rect class="ext" x="40" y="284" width="220" height="100" rx="10"/>
-  <text class="ext-t" x="56" y="314">You</text>
-  <text class="d" x="56" y="339">open the chat page;</text>
-  <text class="d" x="56" y="359">ask a question</text>
-  <rect class="box" x="300" y="284" width="220" height="100" rx="10"/>
-  <text class="t" x="316" y="314">chat_app.py</text>
-  <text class="d" x="316" y="339">Gradio page; sums up</text>
-  <text class="d" x="316" y="359">since your last visit</text>
-  <rect class="key" x="560" y="284" width="220" height="100" rx="10"/>
-  <text class="key-t" x="576" y="314">agent.py</text>
-  <text class="key-d" x="576" y="339">tool-calling loop: the</text>
-  <text class="key-d" x="576" y="359">model picks a tool</text>
-  <rect class="box" x="820" y="284" width="220" height="100" rx="10"/>
-  <text class="t" x="836" y="314">6 tools, run by code</text>
-  <text class="d" x="836" y="339">activity, review, PR list,</text>
-  <text class="d" x="836" y="359">code search, review, fix</text>
-  <rect class="box" x="1080" y="284" width="220" height="100" rx="10"/>
-  <text class="t" x="1096" y="314">Needs attention</text>
-  <text class="d" x="1096" y="339">security, critical, major</text>
-  <text class="d" x="1096" y="359">go first: code decides</text>
-  <rect class="ext" x="1340" y="284" width="220" height="100" rx="10"/>
-  <text class="ext-t" x="1356" y="314">You</text>
-  <text class="d" x="1356" y="339">get the answer; every</text>
-  <text class="d" x="1356" y="359">tool call is shown</text>
-  <line class="arr" x1="264" y1="334" x2="296" y2="334"/>
-  <line class="arr" x1="524" y1="334" x2="556" y2="334"/>
-  <line class="arr" x1="784" y1="334" x2="816" y2="334"/>
-  <line class="arr" x1="1044" y1="334" x2="1076" y2="334"/>
-  <line class="arr" x1="1304" y1="334" x2="1336" y2="334"/>
-
-  <!-- Lane 3: fixing a PR -->
-  <text class="lane" x="40" y="424">3 · FIXING A PR: THE MODEL PROPOSES, A PERSON COMMITS</text>
-  <rect class="ext" x="40" y="436" width="220" height="100" rx="10"/>
-  <text class="ext-t" x="56" y="466">You</text>
-  <text class="d" x="56" y="491">“Fix PR #5.”</text>
-  <rect class="box" x="300" y="436" width="220" height="100" rx="10"/>
-  <text class="t" x="316" y="466">fixer.propose</text>
-  <text class="d" x="316" y="491">the model rewrites the</text>
-  <text class="d" x="316" y="511">flagged lines (up to 3)</text>
-  <rect class="box" x="560" y="436" width="220" height="100" rx="10"/>
-  <text class="t" x="576" y="466">Checks</text>
-  <text class="d" x="576" y="491">patched file must parse;</text>
-  <text class="d" x="576" y="511">diff shown, no change yet</text>
-  <rect class="key" x="820" y="436" width="220" height="100" rx="10"/>
-  <text class="key-t" x="836" y="466">You type apply</text>
-  <text class="key-d" x="836" y="491">handled by the page,</text>
-  <text class="key-d" x="836" y="511">never by the model</text>
-  <rect class="box" x="1080" y="436" width="220" height="100" rx="10"/>
-  <text class="t" x="1096" y="466">fixer.apply</text>
-  <text class="d" x="1096" y="491">commits via GitHub's API;</text>
-  <text class="d" x="1096" y="511">no forks, no moved branch</text>
-  <rect class="ext" x="1340" y="436" width="220" height="100" rx="10"/>
-  <text class="ext-t" x="1356" y="466">GitHub</text>
-  <text class="d" x="1356" y="491">new commit on the PR;</text>
-  <text class="d" x="1356" y="511">the watcher re-reviews it</text>
-  <line class="arr" x1="264" y1="486" x2="296" y2="486"/>
-  <line class="arr" x1="524" y1="486" x2="556" y2="486"/>
-  <line class="arr" x1="784" y1="486" x2="816" y2="486"/>
-  <line class="arr" x1="1044" y1="486" x2="1076" y2="486"/>
-  <line class="arr" x1="1304" y1="486" x2="1336" y2="486"/>
-
-  <!-- Shared parts -->
-  <text class="lane" x="40" y="586">SHARED BY ALL THREE</text>
-  <rect class="box" x="40" y="598" width="480" height="120" rx="10"/>
-  <text class="t" x="56" y="628">store.py · data/prbot.sqlite</text>
-  <text class="d" x="56" y="653">reviews, comments, the activity log and state;</text>
-  <text class="d" x="56" y="673">the watcher writes it, the chat page reads it,</text>
-  <text class="d" x="56" y="693">so "what happened?" is a database query</text>
-  <rect class="box" x="560" y="598" width="480" height="120" rx="10"/>
-  <text class="t" x="576" y="628">rag.py · data/index.sqlite</text>
-  <text class="d" x="576" y="653">functions and classes cut with ast, embedded with</text>
-  <text class="d" x="576" y="673">qwen3-embedding, plus FTS5 keywords and names (RRF);</text>
-  <text class="d" x="576" y="693">for search_code; reviews skip it unless --rag</text>
-  <rect class="box" x="1080" y="598" width="480" height="120" rx="10"/>
-  <text class="t" x="1096" y="628">llm.py → Ollama on the GPU</text>
-  <text class="d" x="1096" y="653">qwen3.5:4b: reviews, chat and fixes (temperature 0, 8K)</text>
-  <text class="d" x="1096" y="673">qwen3-embedding:0.6b: the code index</text>
-  <text class="d" x="1096" y="693">options: --think, --security-pass (both use thinking)</text>
-
-  <!-- Evaluation -->
-  <text class="lane" x="40" y="768">EVALUATION (OFFLINE; NOTHING IS POSTED)</text>
-  <rect class="eval" x="40" y="780" width="350" height="100" rx="10"/>
-  <text class="t" x="56" y="810">eval/answer_key.json</text>
-  <text class="d" x="56" y="835">43 PRs: 28 planted bugs (10 security)</text>
-  <text class="d" x="56" y="855">and 15 clean PRs</text>
-  <rect class="eval" x="430" y="780" width="350" height="100" rx="10"/>
-  <text class="t" x="446" y="810">bakeoff/eval_run.py</text>
-  <text class="d" x="446" y="835">8 settings × 43 PRs, nothing posted;</text>
-  <text class="d" x="446" y="855">saves every review, can --resume</text>
-  <rect class="eval" x="820" y="780" width="350" height="100" rx="10"/>
-  <text class="t" x="836" y="810">Judge: mimo-v2.6:9b</text>
-  <text class="d" x="836" y="835">answers two yes/no questions;</text>
-  <text class="d" x="836" y="855">code turns them into a verdict</text>
-  <rect class="eval" x="1210" y="780" width="350" height="100" rx="10"/>
-  <text class="t" x="1226" y="810">ci_vs_bot.py · labels_to_check.py</text>
-  <text class="d" x="1226" y="835">requests' own CI vs the bot;</text>
-  <text class="d" x="1226" y="855">a blind checklist for a person</text>
-  <line class="arr" x1="394" y1="830" x2="426" y2="830"/>
-  <line class="arr" x1="784" y1="830" x2="816" y2="830"/>
-  <line class="arr" x1="1174" y1="830" x2="1206" y2="830"/>
-
-  <text class="foot" x="40" y="925">Ground rules: $0 (no paid APIs or cloud GPUs) · the model runs on the laptop · only a person typing apply commits code · the bot never runs a PR's code · the token stays in .env</text>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 900" width="1600" height="900" role="img" aria-label="How pr-review-bot works: the watcher reviews new pull requests while you are away, the chat agent answers when you are back, both share a local model and an activity log; offline, the eval and fine-tuning">
+<rect width="1600" height="900" fill="#FAF8F4"/>
+<defs><marker id="head" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M 0 0 L 10 5 L 0 10 z" fill="#5F6B7A"/></marker></defs>
+<text x="48" y="58" font-family="'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size="34" font-weight="700" fill="#18212D" text-anchor="start">How pr-review-bot works</text>
+<text x="48" y="90" font-family="'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size="17" font-weight="400" fill="#4B5563" text-anchor="start">Two programs on one laptop share a local model and an activity log. GitHub is the only outside service, and everything is free.</text>
+<rect x="296" y="150" width="1276" height="152" rx="16" fill="#FFF3E2"/>
+<rect x="296" y="470" width="1276" height="196" rx="16" fill="#E8F4EE"/>
+<text x="320" y="174" font-family="'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size="13.5" fill="#9A520E"><tspan font-weight="700" font-size="13" letter-spacing="1.4">WHILE YOU'RE AWAY</tspan><tspan dx="12">runs in the background:  python -m prbot watch --post</tspan></text>
+<text x="320" y="650" font-family="'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size="13.5" fill="#1F6B4A"><tspan font-weight="700" font-size="13" letter-spacing="1.4">WHEN YOU'RE BACK</tspan><tspan dx="12">the chat page:  python -m prbot chat,  then open 127.0.0.1:7860</tspan></text>
+<rect x="48" y="188" width="170" height="424" rx="12" fill="#E5EEF9" stroke="#3B73B9" stroke-width="1.6"/>
+<text x="66" y="222" font-family="'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size="21" font-weight="700" fill="#1F4E86" text-anchor="start">GitHub</text>
+<text x="66" y="248" font-family="'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size="15" font-weight="400" fill="#4B5563" text-anchor="start">the team's repo</text>
+<text x="66" y="356" font-family="'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size="15" font-weight="400" fill="#4B5563" text-anchor="start">pull requests</text>
+<text x="66" y="378" font-family="'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size="15" font-weight="400" fill="#4B5563" text-anchor="start">come in;</text>
+<text x="66" y="400" font-family="'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size="15" font-weight="400" fill="#4B5563" text-anchor="start">reviews and</text>
+<text x="66" y="422" font-family="'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size="15" font-weight="400" fill="#4B5563" text-anchor="start">fix commits</text>
+<text x="66" y="444" font-family="'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size="15" font-weight="400" fill="#4B5563" text-anchor="start">go out</text>
+<text x="66" y="578" font-family="'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size="14" font-weight="400" fill="#6B7280" text-anchor="start">the only outside</text>
+<text x="66" y="598" font-family="'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size="14" font-weight="400" fill="#6B7280" text-anchor="start">service</text>
+<rect x="1340" y="188" width="212" height="102" rx="12" fill="#F3F6FA" stroke="#9DB6D6" stroke-width="1.6" stroke-dasharray="6 5"/>
+<text x="1358" y="227" font-family="'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size="19" font-weight="600" fill="#5A7BA6" text-anchor="start">You: away</text>
+<text x="1358" y="252" font-family="'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size="15" font-weight="400" fill="#7B8794" text-anchor="start">nothing to do: the</text>
+<text x="1358" y="274" font-family="'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size="15" font-weight="400" fill="#7B8794" text-anchor="start">laptop keeps working</text>
+<rect x="1340" y="488" width="212" height="124" rx="12" fill="#E5EEF9" stroke="#3B73B9" stroke-width="1.6"/>
+<text x="1358" y="527" font-family="'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size="19" font-weight="600" fill="#1F4E86" text-anchor="start">You</text>
+<text x="1358" y="552" font-family="'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size="15" font-weight="400" fill="#4B5563" text-anchor="start">ask in plain words;</text>
+<text x="1358" y="574" font-family="'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size="15" font-weight="400" fill="#4B5563" text-anchor="start">type apply to commit</text>
+<text x="1358" y="596" font-family="'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size="15" font-weight="400" fill="#4B5563" text-anchor="start">a proposed fix</text>
+<rect x="320" y="188" width="260" height="102" rx="12" fill="#FFFFFF" stroke="#E9C38F" stroke-width="1.6"/>
+<text x="338" y="227" font-family="'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size="19" font-weight="600" fill="#18212D" text-anchor="start">Watcher</text>
+<text x="338" y="252" font-family="'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size="15" font-weight="400" fill="#4B5563" text-anchor="start">checks GitHub every 60 s;</text>
+<text x="338" y="274" font-family="'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size="15" font-weight="400" fill="#4B5563" text-anchor="start">each new commit once</text>
+<rect x="660" y="188" width="260" height="102" rx="12" fill="#FFFFFF" stroke="#E9C38F" stroke-width="1.6"/>
+<text x="678" y="227" font-family="'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size="19" font-weight="600" fill="#18212D" text-anchor="start">Review engine</text>
+<text x="678" y="252" font-family="'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size="15" font-weight="400" fill="#4B5563" text-anchor="start">one file at a time: diff with</text>
+<text x="678" y="274" font-family="'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size="15" font-weight="400" fill="#4B5563" text-anchor="start">line numbers + JSON schema</text>
+<rect x="1000" y="188" width="260" height="102" rx="12" fill="#FFFFFF" stroke="#E9C38F" stroke-width="1.6"/>
+<text x="1018" y="227" font-family="'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size="19" font-weight="600" fill="#18212D" text-anchor="start">Post the review</text>
+<text x="1018" y="252" font-family="'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size="15" font-weight="400" fill="#4B5563" text-anchor="start">inline comments and one-</text>
+<text x="1018" y="274" font-family="'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size="15" font-weight="400" fill="#4B5563" text-anchor="start">click suggested fixes</text>
+<rect x="320" y="332" width="260" height="112" rx="12" fill="#FFFFFF" stroke="#D4CCBE" stroke-width="1.6"/>
+<text x="338" y="371" font-family="'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size="19" font-weight="600" fill="#18212D" text-anchor="start">Activity log (SQLite)</text>
+<text x="338" y="396" font-family="'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size="15" font-weight="400" fill="#4B5563" text-anchor="start">reviews, comments, events</text>
+<text x="338" y="418" font-family="'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size="15" font-weight="400" fill="#4B5563" text-anchor="start">and your last visit</text>
+<rect x="660" y="332" width="260" height="112" rx="12" fill="#18212D" stroke="#18212D" stroke-width="1.6"/>
+<text x="678" y="362" font-family="'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size="19" font-weight="600" fill="#FFFFFF" text-anchor="start">Local model (Ollama)</text>
+<text x="678" y="388" font-family="'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size="15" font-weight="400" fill="#C9D2DC" text-anchor="start">on the laptop's 8 GB GPU;</text>
+<text x="678" y="409" font-family="'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size="15" font-weight="400" fill="#C9D2DC" text-anchor="start">qwen3.5:4b by default, or any</text>
+<text x="678" y="430" font-family="'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size="15" font-weight="400" fill="#C9D2DC" text-anchor="start">Ollama model with --model</text>
+<rect x="1000" y="332" width="260" height="112" rx="12" fill="#FFFFFF" stroke="#D4CCBE" stroke-width="1.6"/>
+<text x="1018" y="371" font-family="'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size="19" font-weight="600" fill="#18212D" text-anchor="start">Code index (RAG)</text>
+<text x="1018" y="396" font-family="'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size="15" font-weight="400" fill="#4B5563" text-anchor="start">every function, searched by</text>
+<text x="1018" y="418" font-family="'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size="15" font-weight="400" fill="#4B5563" text-anchor="start">meaning, keyword and name</text>
+<rect x="320" y="488" width="940" height="124" rx="12" fill="#FFFFFF" stroke="#9FCDB5" stroke-width="1.6"/>
+<text x="338" y="527" font-family="'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size="19" font-weight="600" fill="#18212D" text-anchor="start">Chat agent (Gradio page)</text>
+<text x="338" y="551.5" font-family="'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size="14.5" font-weight="400" fill="#4B5563" text-anchor="start">Opens with a summary of everything since your last visit. For each question the model picks one</text>
+<text x="338" y="573.0" font-family="'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size="14.5" font-weight="400" fill="#4B5563" text-anchor="start">of 6 tools and our code runs it: activity · one review · open PRs · code search · review a PR now ·</text>
+<text x="338" y="594.5" font-family="'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size="14.5" font-weight="400" fill="#4B5563" text-anchor="start">propose a fix. Every tool step is shown, and a fix is committed only when you type apply.</text>
+<path d="M 218 240 L 316 240" fill="none" stroke="#5F6B7A" stroke-width="2.2" stroke-linejoin="round" marker-end="url(#head)"/>
+<circle cx="267" cy="240" r="13" fill="#18212D"/>
+<text x="267" y="245" font-family="'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size="14" font-weight="700" fill="#FFFFFF" text-anchor="middle">1</text>
+<text x="267" y="274" font-family="'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size="13" font-weight="500" fill="#18212D" text-anchor="middle">new PR</text>
+<text x="267" y="291" font-family="'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size="13" font-weight="500" fill="#18212D" text-anchor="middle">or commit</text>
+<path d="M 580 240 L 656 240" fill="none" stroke="#5F6B7A" stroke-width="2.2" stroke-linejoin="round" marker-end="url(#head)"/>
+<circle cx="619" cy="240" r="13" fill="#18212D"/>
+<text x="619" y="245" font-family="'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size="14" font-weight="700" fill="#FFFFFF" text-anchor="middle">2</text>
+<path d="M 920 240 L 996 240" fill="none" stroke="#5F6B7A" stroke-width="2.2" stroke-linejoin="round" marker-end="url(#head)"/>
+<circle cx="959" cy="240" r="13" fill="#18212D"/>
+<text x="959" y="245" font-family="'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size="14" font-weight="700" fill="#FFFFFF" text-anchor="middle">3</text>
+<path d="M 1130 188 L 1130 130 L 133 130 L 133 184" fill="none" stroke="#5F6B7A" stroke-width="2.2" stroke-linejoin="round" marker-end="url(#head)"/>
+<rect x="436.6" y="117" width="406.8" height="26" rx="13" fill="#FAF8F4"/>
+<circle cx="452.6" cy="130" r="13" fill="#18212D"/>
+<text x="452.6" y="135" font-family="'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size="14" font-weight="700" fill="#FFFFFF" text-anchor="middle">4</text>
+<text x="472.6" y="135" font-family="'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size="14" font-weight="500" fill="#18212D" text-anchor="start">the review appears on the PR's lines, ready for the team</text>
+<path d="M 450 290 L 450 328" fill="none" stroke="#5F6B7A" stroke-width="2.2" stroke-linejoin="round" marker-end="url(#head)"/>
+<text x="462" y="315" font-family="'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size="13" font-weight="400" fill="#4B5563" text-anchor="start">logs every step</text>
+<path d="M 790 290 L 790 328" fill="none" stroke="#5F6B7A" stroke-width="2.2" stroke-linejoin="round" marker-end="url(#head)"/>
+<text x="802" y="315" font-family="'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size="13" font-weight="400" fill="#4B5563" text-anchor="start">asks the model</text>
+<path d="M 450 488 L 450 448" fill="none" stroke="#5F6B7A" stroke-width="2.2" stroke-linejoin="round" marker-end="url(#head)"/>
+<text x="462" y="473" font-family="'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size="13" font-weight="400" fill="#4B5563" text-anchor="start">reads the log</text>
+<path d="M 790 488 L 790 448" fill="none" stroke="#5F6B7A" stroke-width="2.2" stroke-linejoin="round" marker-end="url(#head)"/>
+<text x="802" y="473" font-family="'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size="13" font-weight="400" fill="#4B5563" text-anchor="start">tool calls</text>
+<path d="M 1130 488 L 1130 448" fill="none" stroke="#5F6B7A" stroke-width="2.2" stroke-linejoin="round" marker-end="url(#head)"/>
+<text x="1142" y="473" font-family="'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size="13" font-weight="400" fill="#4B5563" text-anchor="start">searches the code</text>
+<path d="M 1340 530 L 1264 530" fill="none" stroke="#5F6B7A" stroke-width="2.2" stroke-linejoin="round" marker-end="url(#head)"/>
+<circle cx="1302" cy="530" r="13" fill="#18212D"/>
+<text x="1302" y="535" font-family="'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size="14" font-weight="700" fill="#FFFFFF" text-anchor="middle">5</text>
+<text x="1302" y="509" font-family="'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size="13" font-weight="500" fill="#18212D" text-anchor="middle">question</text>
+<path d="M 1260 572 L 1336 572" fill="none" stroke="#5F6B7A" stroke-width="2.2" stroke-linejoin="round" marker-end="url(#head)"/>
+<circle cx="1298" cy="572" r="13" fill="#18212D"/>
+<text x="1298" y="577" font-family="'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size="14" font-weight="700" fill="#FFFFFF" text-anchor="middle">6</text>
+<text x="1298" y="603" font-family="'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size="13" font-weight="500" fill="#18212D" text-anchor="middle">answer</text>
+<path d="M 320 552 L 222 552" fill="none" stroke="#5F6B7A" stroke-width="2.2" stroke-linejoin="round" marker-end="url(#head)"/>
+<circle cx="269" cy="552" r="13" fill="#18212D"/>
+<text x="269" y="557" font-family="'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size="14" font-weight="700" fill="#FFFFFF" text-anchor="middle">7</text>
+<text x="269" y="519" font-family="'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size="13" font-weight="500" fill="#18212D" text-anchor="middle">fix commit</text>
+<text x="269" y="583" font-family="'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size="13" font-weight="500" fill="#18212D" text-anchor="middle">after apply</text>
+<text x="48" y="706" font-family="'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size="13.5" fill="#6B5B45"><tspan font-weight="700" font-size="13" letter-spacing="1.4">OFFLINE</tspan><tspan dx="12">measures and improves the model; posts nothing</tspan></text>
+<rect x="48" y="720" width="742" height="118" rx="12" fill="#FFFFFF" stroke="#CFC6B6" stroke-width="1.6" stroke-dasharray="7 5"/>
+<text x="66" y="759" font-family="'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size="19" font-weight="600" fill="#18212D" text-anchor="start">Eval: 43 pull requests with known answers</text>
+<text x="66" y="783.5" font-family="'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size="14.5" font-weight="400" fill="#4B5563" text-anchor="start">28 planted bugs (10 security) and 15 clean PRs, reviewed under 9 settings: thinking,</text>
+<text x="66" y="805.0" font-family="'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size="14.5" font-weight="400" fill="#4B5563" text-anchor="start">related code, other models, our fine-tuned model. A second model (mimo-v2.6) answers</text>
+<text x="66" y="826.5" font-family="'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size="14.5" font-weight="400" fill="#4B5563" text-anchor="start">two yes/no questions about each explanation, and code decides the verdict.</text>
+<rect x="810" y="720" width="742" height="118" rx="12" fill="#FFFFFF" stroke="#CFC6B6" stroke-width="1.6" stroke-dasharray="7 5"/>
+<text x="828" y="759" font-family="'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size="19" font-weight="600" fill="#18212D" text-anchor="start">Fine-tuning: a bigger model teaches the 4B</text>
+<text x="828" y="783.5" font-family="'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size="14.5" font-weight="400" fill="#4B5563" text-anchor="start">mimo-v2.6 plants bugs in other projects' code and writes the reviews; code checks every</text>
+<text x="828" y="805.0" font-family="'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size="14.5" font-weight="400" fill="#4B5563" text-anchor="start">answer (548 examples). LoRA on a free Colab GPU turns Qwen3.5-4B into pr-reviewer-4b,</text>
+<text x="828" y="826.5" font-family="'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size="14.5" font-weight="400" fill="#4B5563" text-anchor="start">which plugs into everything above with --model.</text>
+<text x="48" y="876" font-family="'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size="14" font-weight="400" fill="#4B5563" text-anchor="start">Ground rules: $0, no paid APIs · the model runs on the laptop · only a person typing apply commits code · the bot never runs a PR's code · the token stays in .env</text>
 </svg>

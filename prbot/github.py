@@ -13,7 +13,9 @@ API = "https://api.github.com"
 
 
 class GitHubError(RuntimeError):
-    pass
+    def __init__(self, message: str, status: int | None = None):
+        super().__init__(message)
+        self.status = status  # the HTTP status, e.g. 404 for a file that doesn't exist
 
 
 class GitHub:
@@ -27,7 +29,7 @@ class GitHub:
     def _send(self, method: str, path: str, **kwargs) -> httpx.Response:
         r = self._http.request(method, path, **kwargs)
         if r.status_code >= 400:
-            raise GitHubError(f"GitHub {method} {path} -> HTTP {r.status_code}: {r.text[:500]}")
+            raise GitHubError(f"GitHub {method} {path} -> HTTP {r.status_code}: {r.text[:500]}", r.status_code)
         return r
 
     # Pull requests -------------------------------------------------------------------------
@@ -54,7 +56,8 @@ class GitHub:
         if r.status_code == 304:
             return None, etag
         if r.status_code >= 400:
-            raise GitHubError(f"GitHub GET /repos/{self.repo}/pulls -> HTTP {r.status_code}: {r.text[:500]}")
+            raise GitHubError(f"GitHub GET /repos/{self.repo}/pulls -> HTTP {r.status_code}: {r.text[:500]}",
+                              r.status_code)
         return r.json(), r.headers.get("etag")
 
     def reviews(self, number: int) -> list[dict]:

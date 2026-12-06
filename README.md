@@ -80,6 +80,7 @@ Every number with its source: [docs/KEY_NUMBERS.md](docs/KEY_NUMBERS.md).
 8. **Long runs on a laptop.** It slept in the middle of runs, so the eval and the training-data run save every result as they go and can resume.
 9. **Fine-tuning made the reviewer quieter, not smarter.** Trained on 512 examples from the bigger model, Qwen3.5-4B flagged 1 clean PR instead of 4, and 12 of its 13 comments were on real bugs. But it commented on only 12 of the 28 bugs and explained 9 (7 after checking the judge), against the default's 13. In 58% of its training examples the right answer was "no comment", which probably taught it to stay quiet.
 10. **Free GPUs have limits of their own.** Colab's browser download stops at 2 GB and the model file is 2.8 GB, so the notebook now saves to Google Drive. Its first run also broke on a newer library version (`datasets` 4) that the laptop didn't have, so its cells could only be tested on Colab.
+11. **A fix that parses can still crash.** On a teammate-style PR (#45), the model's fixes imported a function that doesn't exist and used a name that wasn't imported. Both parsed, so the fixer now checks names and imports and gives the model one more try. The re-review of the fixed PR then suggested undoing the fix, because a review doesn't see the bot's earlier review of the same PR ([walkthrough](docs/WALKTHROUGH.md)).
 
 All of them, with evidence: [docs/OBSERVATIONS.md](docs/OBSERVATIONS.md). Why things are built the way they are: [docs/DECISIONS.md](docs/DECISIONS.md).
 
@@ -204,9 +205,10 @@ Stop the page with Ctrl+C. Every page load counts as a visit, and "while you wer
 ```powershell
 .venv\Scripts\python -m prbot watch            # check GitHub every 60 s; review new PRs and commits (dry run)
 .venv\Scripts\python -m prbot watch --post     # ...and post the reviews (way B)
+.venv\Scripts\python -m prbot watch --post --new-only   # ...but leave the PRs already open alone (a repo with a backlog)
 ```
 
-Open a new pull request on your fork, watch it get reviewed, then ask the chat what happened. The watcher keeps Windows awake while it runs (closing the lid still sleeps the laptop), and it never runs a pull request's code.
+Open a new pull request on your fork, watch it get reviewed, then ask the chat what happened. The watcher keeps Windows awake while it runs (closing the lid still sleeps the laptop), and it never runs a pull request's code. A full run of this, with pictures: [docs/WALKTHROUGH.md](docs/WALKTHROUGH.md).
 
 **Fix a pull request from the terminal.**
 
@@ -215,7 +217,7 @@ Open a new pull request on your fork, watch it get reviewed, then ask the chat w
 .venv\Scripts\python -m prbot fix 4 --apply    # commit that proposal to the PR's branch (way B)
 ```
 
-It refuses if the branch moved since the proposal or the pull request comes from a fork. On `YousifElia/requests-review-demo`, pull requests #1–#4 and #6–#44 are the eval set: commit fixes only to #5, which is there for demos.
+Before showing a fix, the bot checks it: the file must compile, and every name the fix adds must exist (imports are checked against the repository and Python's standard library). A fix that fails gets one more try with the reason. It refuses to commit if the branch moved since the proposal or the pull request comes from a fork. On `YousifElia/requests-review-demo`, pull requests #1–#4 and #6–#44 are the eval set: commit fixes only to #5 and #45, which are there for demos.
 
 ### 10. Run the evaluation (optional)
 
@@ -347,13 +349,14 @@ bakeoff/    the model bake-off, the eval runner and every results file (bakeoff/
 eval/       the planted bugs, the answer key and the judge's reference labels
 scripts/    setup check, secrets check, planting the demo pull requests, screenshots
 tests/      pytest tests
-docs/       architecture, plan, decisions, observations, key numbers, report draft, presentation notes, screenshots
+docs/       architecture, walkthrough, plan, decisions, observations, key numbers, report draft, presentation notes, screenshots
 data/       made when you run it: the activity log, the code index, training data (never committed)
 ```
 
 ## Documents
 
 - [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md): how the parts fit together.
+- [docs/WALKTHROUGH.md](docs/WALKTHROUGH.md): one real run, step by step with pictures: a teammate's PR reviewed while you're away, then explained, fixed and re-reviewed from the chat.
 - [docs/REPORT_DRAFT.md](docs/REPORT_DRAFT.md): the report draft, and [docs/PRESENTATION_NOTES.md](docs/PRESENTATION_NOTES.md): notes for the talk.
 - [docs/KEY_NUMBERS.md](docs/KEY_NUMBERS.md): every number, with the file it comes from.
 - [docs/OBSERVATIONS.md](docs/OBSERVATIONS.md): challenges and observations, with evidence.

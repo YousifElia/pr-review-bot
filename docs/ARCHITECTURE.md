@@ -11,7 +11,7 @@ pr-review-bot reviews GitHub pull requests with a model running on the laptop, p
 **1. While you're away: the watcher reviews new PRs** (`python -m prbot watch --post`)
 
 1. `watcher.py` asks GitHub for the open PRs every 60 s. It sends the ETag (a version tag) from the last answer, so "nothing changed" costs nothing against the API limit.
-2. Every PR whose latest commit has no review yet becomes a job in `jobs.py`. The database key is PR + commit, so no commit is reviewed twice, even after a crash or a restart.
+2. Every PR whose latest commit has no review yet becomes a job in `jobs.py`. The database key is PR + commit, so no commit is reviewed twice, even after a crash or a restart. With `--new-only`, the PRs already open when the watcher starts are left alone, so starting it on a repo with a backlog doesn't review and post on all of it (D56).
 3. `review.py` reviews one changed file at a time:
    - `diff.py` splits the diff into hunks and prints a line number next to every line, so the model copies line numbers instead of counting them.
    - A JSON schema is built for that file: `line` may only be a line GitHub accepts comments on, and `severity` and `category` come from fixed lists. Ollama turns the schema into a grammar, so the answer always parses (constrained decoding).
@@ -33,7 +33,7 @@ pr-review-bot reviews GitHub pull requests with a model running on the laptop, p
 
 **3. Fixing a PR: the model proposes, a person commits**
 
-1. "Fix PR #5." → `fixer.propose` asks the model for replacement code for each flagged line (up to 3), checks that the patched file still parses as Python, and shows the diff. Nothing changes on GitHub yet.
+1. "Fix PR #5." → `fixer.propose` asks the model for replacement code for each flagged line (up to 3) and checks the patched file (`fixcheck.py`, D55): it must compile, and every name the fix adds must exist. Imports are checked against the repo's own files at the PR's commit and against Python's standard library, without running anything. A fix that fails gets one more try, with the reason. Then the chat shows the diff. Nothing changes on GitHub yet.
 2. Only when a person types `apply` does the page (not the model) call `fixer.apply`. It commits through GitHub's API, and refuses if the branch moved since the proposal or the PR comes from a fork.
 3. The watcher sees the new commit and reviews it like any other.
 
@@ -61,7 +61,7 @@ Settings: temperature 0, an 8,192-token context window. `--think` lets the model
 ## Evaluation (offline, nothing is posted)
 
 - `scripts/seed_demo_prs.py` plants bugs from `eval/planted_bugs.json` in the demo repo (one branch, commit and PR each) and records where each bug is in `eval/answer_key.json`.
-- `bakeoff/eval_run.py` reviews all 43 eval PRs under 8 settings. Recall: a comment within ±3 lines of the bug. Explained: a judge model (`mimo-v2.6`) answers two yes/no questions about each comment, and code turns them into correct, partial or wrong. Every review and verdict is saved as it's made, so `--resume` can finish a run that stopped.
+- `bakeoff/eval_run.py` reviews all 43 eval PRs under 9 settings (the 9th is the fine-tuned model). Recall: a comment within ±3 lines of the bug. Explained: a judge model (`mimo-v2.6`) answers two yes/no questions about each comment, and code turns them into correct, partial or wrong. Every review and verdict is saved as it's made, so `--resume` can finish a run that stopped.
 - `bakeoff/ci_vs_bot.py` compares `requests`' own CI tests with the bot, PR by PR. A test job counts only if it passes on main and fails in every run on the PR (D42, D49).
 - `bakeoff/labels_to_check.py` writes a checklist for a person to label, with the judge's verdicts hidden, and merges the labels back (D46).
 
@@ -76,7 +76,7 @@ Settings: temperature 0, an 8,192-token context window. `--think` lets the model
 
 ```text
 pr-review-bot/
-├── prbot/                    the bot (about 2,200 lines of Python)
+├── prbot/                    the bot (about 2,500 lines of Python)
 │   ├── watcher.py            away mode: poll GitHub, queue reviews
 │   ├── jobs.py               one review job: review, post, log
 │   ├── review.py             per-file review with a JSON schema; optional thinking and security pass
@@ -85,6 +85,7 @@ pr-review-bot/
 │   ├── chat_app.py           the Gradio chat page
 │   ├── agent.py              tool-calling loop and the 6 tools
 │   ├── fixer.py              propose a fix; commit it only after "apply"
+│   ├── fixcheck.py           a fix must compile, and every name it adds must exist
 │   ├── rag.py                code index and hybrid search
 │   ├── store.py              SQLite: reviews, comments, activity log, state
 │   ├── llm.py                Ollama client (chat, JSON with fallback, embeddings)
@@ -94,7 +95,7 @@ pr-review-bot/
 ├── bakeoff/                  experiments
 │   ├── bakeoff.py            Phase 0 model bake-off (4 small diffs)
 │   ├── rag_experiment.py     Phase 3 RAG experiment
-│   ├── eval_run.py           the eval: 8 settings x 43 PRs, judged
+│   ├── eval_run.py           the eval: 9 settings x 43 PRs, judged
 │   ├── ci_vs_bot.py          requests' CI vs the bot
 │   ├── labels_to_check.py    blind checklist so a person can check the judge
 │   └── results/              every run's report (.md) and raw rows (.jsonl)
@@ -103,9 +104,10 @@ pr-review-bot/
 │   ├── answer_key.json       PR number, file and line of every planted bug
 │   ├── judge_labels.json     reference labels for checking the judge
 │   └── labels_to_check.md    the checklist waiting for a person
+├── distill/                  training data for the fine-tuned reviewer, the Colab notebook, the Modelfile
 ├── scripts/                  setup check, secret check, seeding demo PRs, screenshots
-├── tests/                    52 tests, with a fake GitHub and a fake model
-├── docs/                     PLAN, DECISIONS (D1-D51), OBSERVATIONS, this file, screenshots
+├── tests/                    130 tests, with a fake GitHub and a fake model
+├── docs/                     PLAN, DECISIONS (D1-D56), OBSERVATIONS, WALKTHROUGH, this file, screenshots
 └── data/                     git-ignored: SQLite files, the repo copy, the CI cache
 ```
 

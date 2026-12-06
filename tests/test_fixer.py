@@ -2,6 +2,7 @@ import json
 
 from prbot import fixer
 from prbot.fixer import apply_replacement
+from prbot.github import GitHubError
 from prbot.llm import ChatResult
 from prbot.store import Store
 
@@ -34,6 +35,8 @@ class FakeGitHub:
         return {"number": number, "head": {"sha": self.head, "ref": "demo/branch", "repo": {"full_name": self.repo}}}
 
     def get_file(self, path, ref):
+        if path not in self.files:
+            raise GitHubError(f"GitHub GET {path} -> HTTP 404", 404)
         return self.files[path]
 
     def put_file(self, path, branch, text, blob_sha, message):
@@ -80,3 +83,34 @@ def test_apply_refuses_pull_requests_from_forks(tmp_path):
     fixer.propose(gh, FixLLM(), store, 4)
     gh.repo = "someone-else/fork"
     assert "fork" in fixer.apply(gh, store, 4)["error"]
+
+
+class ScriptedLLM:
+    """Answers with these replacements in turn and keeps every request it got."""
+
+    def __init__(self, *replacements):
+        self.replacements, self.requests = list(replacements), []
+
+    def chat(self, messages, schema=None, think=False, temperature=0.0, tools=None):
+        self.requests.append(messages)
+        answer = {"explanation": "Copy the dict.", "replacement": self.replacements.pop(0)}
+        return ChatResult(content=json.dumps(answer), thinking="", prompt_tokens=0, output_tokens=0,
+                          seconds=0.0, tokens_per_second=None)
+
+
+def test_a_fix_using_a_name_that_does_not_exist_gets_one_more_try(tmp_path):
+    store, gh = store_with_finding(tmp_path), FakeGitHub()
+    llm = ScriptedLLM("out = copy_dict(a)", "out = dict(a)")
+    proposal = fixer.propose(gh, llm, store, 4)
+    [fix] = proposal["fixes"]
+    assert fix["ok"] and "`copy_dict` isn't defined" in fix["retried_because"]
+    assert "copy_dict" in llm.requests[1][-1]["content"]  # the second request says what was wrong
+    assert "+    out = dict(a)\n" in proposal["diff"]
+
+
+def test_a_fix_that_fails_twice_is_left_out(tmp_path):
+    store, gh = store_with_finding(tmp_path), FakeGitHub()
+    proposal = fixer.propose(gh, ScriptedLLM("out = copy_dict(a)", "out = clone(a)"), store, 4)
+    [fix] = proposal["fixes"]
+    assert not fix["ok"] and "`clone` isn't defined" in fix["reason"]
+    assert proposal["diff"] == "" and store.get_state("proposed_fix:4") is None

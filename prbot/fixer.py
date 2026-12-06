@@ -1,7 +1,8 @@
 """Fixes for the bot's own findings, committed only after a person types "apply".
 
 propose(): for each finding in the PR's latest review (up to 3), ask the model for replacement code
-for that one line, check that the patched file still parses as Python, and build a unified diff.
+for that one line and check the patched file: it must compile, and every name it adds must exist
+(fixcheck.py). A fix that fails gets one more try, with the reason; then a unified diff is built.
 Nothing changes on GitHub; the proposal is stored until someone confirms.
 
 apply(): commit the stored proposal to the PR's branch, but only if the branch hasn't moved since
@@ -19,7 +20,8 @@ import json
 import textwrap
 from dataclasses import asdict, dataclass
 
-from .github import GitHub
+from . import fixcheck
+from .github import GitHub, GitHubError
 from .llm import Ollama, chat_json
 from .store import SEVERITY_RANK, Store, utc_now
 
@@ -33,7 +35,10 @@ FIX_PROMPT = """You fix one problem in a Python file. You get the problem, the c
 
 Answer with JSON:
 - explanation: one sentence on what your fix changes.
-- replacement: the new code for that one line. It may be several lines. Code only: no markdown, no line numbers. Keep the indentation of the original line and change as little as possible."""
+- replacement: the new code for that one line. It may be several lines. Code only: no markdown, no line numbers. Keep the indentation of the original line and change as little as possible.
+
+Use only names that exist. If your code needs something the file may not import, import it in your replacement (an import inside a function is fine)."""
+RETRY_PROMPT = "That replacement can't be used: {reasons}. Write the replacement for the same line again, fixing this."
 
 
 @dataclass
@@ -45,6 +50,7 @@ class Fix:
     replacement: str
     ok: bool
     reason: str = ""
+    retried_because: str = ""  # why the model's first answer was turned down, if it was
 
 
 def _strip_fences(code: str) -> str:
@@ -87,6 +93,41 @@ def _numbered(text: str, line: int, before: int = 20, after: int = 10) -> str:
     return "\n".join(f"{n:>5}{' >' if n == line else '  '} | {lines[n - 1]}" for n in range(lo, hi + 1))
 
 
+def _reader(gh: GitHub, ref: str) -> fixcheck.ReadFile:
+    """The repo's files at `ref`, for the checks: None for a file that doesn't exist. Cached."""
+    cache: dict[str, str | None] = {}
+
+    def read(path: str) -> str | None:
+        if path not in cache:
+            try:
+                cache[path] = gh.get_file(path, ref)[0]
+            except GitHubError as exc:
+                if exc.status != 404:
+                    raise
+                cache[path] = None
+        return cache[path]
+    return read
+
+
+def _try_fix(llm: Ollama, messages: list[dict], think: bool, text: str, line: int, path: str,
+             read: fixcheck.ReadFile) -> tuple[dict, str | None, list[str], str]:
+    """Ask for a fix; if it can't be used, ask once more with the reasons.
+    Returns (answer, new text or None, reasons it can't be used, why the first answer was turned down)."""
+    first_problem = ""
+    for attempt in range(2):
+        answer, _ = chat_json(llm, messages, FIX_SCHEMA, think)  # asks again without thinking if thinking ran out of room
+        new_text = apply_replacement(text, line, answer["replacement"])
+        reasons = (["the result didn't parse as Python or changed nothing"] if new_text is None
+                   else fixcheck.problems(text, new_text, path, read))
+        if not reasons:
+            return answer, new_text, [], first_problem
+        if attempt == 0:
+            first_problem = "; ".join(reasons)
+            messages = messages + [{"role": "assistant", "content": json.dumps(answer)},
+                                   {"role": "user", "content": RETRY_PROMPT.format(reasons=first_problem)}]
+    return answer, None, reasons, first_problem
+
+
 def propose(gh: GitHub, llm: Ollama, store: Store, number: int, think: bool = True) -> dict:
     """think=True by default: fixes are rare, and without thinking the model wrote fixes that parsed
     but were wrong (see OBSERVATIONS.md)."""
@@ -99,6 +140,7 @@ def propose(gh: GitHub, llm: Ollama, store: Store, number: int, think: bool = Tr
         return {"pr": number, "error": "the PR has new commits since its last review; review it again first"}
 
     findings = sorted(review["comments"], key=lambda c: SEVERITY_RANK.get(c["severity"], 9))[:MAX_FIXES]
+    read = _reader(gh, head)
     files: dict[str, dict] = {}
     fixes: list[Fix] = []
     # Bottom-up within each file, so a multi-line replacement doesn't shift the next target line.
@@ -112,13 +154,12 @@ def propose(gh: GitHub, llm: Ollama, store: Store, number: int, think: bool = Tr
             {"role": "user", "content": f"Problem: {c['comment']}\nFile: {c['path']}\nLine to replace: {c['line']}\n"
                                         f"Code around it:\n{_numbered(f['new'], c['line'])}"},
         ]
-        answer, _ = chat_json(llm, messages, FIX_SCHEMA, think)  # asks again without thinking if thinking ran out of room
-        new_text = apply_replacement(f["new"], c["line"], answer["replacement"])
+        answer, new_text, reasons, first_problem = _try_fix(llm, messages, think, f["new"], c["line"], c["path"], read)
         if new_text is not None:
             f["new"] = new_text
         fixes.append(Fix(c["path"], c["line"], c["comment"], answer["explanation"], answer["replacement"],
-                         ok=new_text is not None,
-                         reason="" if new_text else "left out: the result didn't parse as Python or changed nothing"))
+                         ok=new_text is not None, reason="left out: " + "; ".join(reasons) if reasons else "",
+                         retried_because=first_problem))
 
     changed = {path: f for path, f in files.items() if f["new"] != f["old"]}
     diff = "".join(

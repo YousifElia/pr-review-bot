@@ -1,5 +1,7 @@
 # Screenshot checklist for the presentation (Mon Dec 7)
 
+For the live-walkthrough section there's a separate set: 10 pictures of one real run on PR #45, with the prompts and what each step shows, in [WALKTHROUGH.md](WALKTHROUGH.md) (pictures in `screenshots/walkthrough/`).
+
 The course asks for screenshots, not a live demo, and for what we built rather than concept lectures. Each row maps one of the announcement's example demos to a screenshot and how to get it. Take them in a normal browser window (wide), not the narrow app pane.
 
 Before you start: Ollama running, then in the project folder:

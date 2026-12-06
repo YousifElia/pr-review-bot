@@ -5,6 +5,9 @@ Every `interval` seconds:
   2. log PRs that opened or closed since the last check
   3. review each PR whose latest commit has no review yet (the database key is PR + commit)
 
+With new_only (`watch --new-only`), the PRs already open at the first check are left alone, so
+starting the bot on a repo with a backlog doesn't review or post on all of it.
+
 It never runs the PR's code: it only reads the diff through GitHub's API.
 """
 
@@ -35,6 +38,8 @@ def keep_awake(on: bool) -> None:
 class WatchState:
     etag: str | None = None
     pulls: list[dict] = field(default_factory=list)  # last known open PRs, reused when GitHub says 304
+    # With --new-only: the (PR, commit) pairs already open when the watcher started, which it leaves alone.
+    baseline: set[tuple[int, str]] | None = None
 
 
 def needs_review(gh, store: Store, pr: dict, posting: bool = False) -> bool:
@@ -55,21 +60,32 @@ def needs_review(gh, store: Store, pr: dict, posting: bool = False) -> bool:
     return True
 
 
-def poll_once(gh, store: Store, ws: WatchState, review: Callable[[dict], object], posting: bool = False) -> list[int]:
-    """One check of the repo. Returns the PR numbers reviewed successfully."""
+def poll_once(gh, store: Store, ws: WatchState, review: Callable[[dict], object], posting: bool = False,
+              new_only: bool = False) -> list[int]:
+    """One check of the repo. Returns the PR numbers reviewed successfully.
+
+    new_only: the PRs open at the first check are left as they are (logged once, never reviewed);
+    only PRs that open later, and new commits on any PR, are reviewed."""
     pulls, ws.etag = gh.open_pulls_if_changed(ws.etag)
     if pulls is not None:  # the list changed: log PRs that opened or closed
         before = set(json.loads(store.get_state("open_prs", "[]")))
         now = {p["number"]: p for p in pulls}
-        for n in sorted(set(now) - before):
-            store.event("pr_opened", f'PR #{n} "{now[n]["title"]}" by {now[n]["user"]["login"]} is open', pr=n)
-        for n in sorted(before - set(now)):
-            store.event("pr_closed", f"PR #{n} was closed or merged", pr=n)
+        if new_only and ws.baseline is None:
+            ws.baseline = {(p["number"], p["head"]["sha"]) for p in pulls}
+            store.event("watcher_baseline", f"Left the {len(pulls)} PRs already open as they are (--new-only): "
+                                            "only new PRs and new commits get reviewed")
+        else:
+            for n in sorted(set(now) - before):
+                store.event("pr_opened", f'PR #{n} "{now[n]["title"]}" by {now[n]["user"]["login"]} is open', pr=n)
+            for n in sorted(before - set(now)):
+                store.event("pr_closed", f"PR #{n} was closed or merged", pr=n)
         store.set_state("open_prs", json.dumps(sorted(now)))
         ws.pulls = pulls
 
     reviewed = []
     for pr in sorted(ws.pulls, key=lambda p: p["number"]):
+        if ws.baseline is not None and (pr["number"], pr["head"]["sha"]) in ws.baseline:
+            continue  # --new-only: this commit was already open when the watcher started
         if not needs_review(gh, store, pr, posting):
             continue
         try:
@@ -81,14 +97,15 @@ def poll_once(gh, store: Store, ws: WatchState, review: Callable[[dict], object]
 
 
 def watch(gh, store: Store, review: Callable[[dict], object], interval: int = 60, once: bool = False,
-          log: Callable[[str], None] = print, describe: str = "", posting: bool = False) -> None:
+          log: Callable[[str], None] = print, describe: str = "", posting: bool = False,
+          new_only: bool = False) -> None:
     keep_awake(True)
     store.event("watcher_started", f"Started watching {gh.repo} every {interval} s{describe}")
     ws = WatchState()
     try:
         while True:
             try:
-                poll_once(gh, store, ws, review, posting)
+                poll_once(gh, store, ws, review, posting, new_only)
             except Exception as exc:  # GitHub or the network had a problem: log it and try again later
                 store.event("watcher_error", f"A check failed: {exc}"[:300])
                 log(f"check failed: {exc}")

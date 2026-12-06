@@ -74,6 +74,18 @@ def test_dry_run_reviews_are_redone_once_posting_is_on(tmp_path):
     assert poll_once(gh, store, ws, recording_reviewer(store), posting=True) == []
 
 
+def test_new_only_leaves_the_prs_already_open_alone(tmp_path):
+    store, gh, ws = Store(tmp_path / "t.sqlite"), FakeGitHub(), WatchState()
+    review = recording_reviewer(store)
+    gh.pulls = [pull(1, "a1"), pull(2, "b1")]
+    assert poll_once(gh, store, ws, review, new_only=True) == []  # open before the watcher started
+    gh.pulls = [pull(1, "a1"), pull(2, "b2"), pull(3, "c1")]  # a new commit on #2 and a new PR #3
+    assert poll_once(gh, store, ws, review, new_only=True) == [2, 3]
+    assert poll_once(gh, store, ws, review, new_only=True) == []
+    # The PRs found at the start are logged once in total, not one "is open" line each.
+    assert [e["kind"] for e in store.events_since(EPOCH)] == ["watcher_baseline", "pr_opened"]
+
+
 def test_failed_reviews_are_retried_a_limited_number_of_times(tmp_path):
     store, gh, ws = Store(tmp_path / "t.sqlite"), FakeGitHub(), WatchState()
 
