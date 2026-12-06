@@ -2,7 +2,7 @@
 
 A local AI code reviewer for GitHub pull requests, with a chatbot. It watches a repository, reviews each new pull request while you're away, posts inline comments with suggested fixes, and answers questions about what it did. It runs on a laptop with free, open models in [Ollama](https://ollama.com), so nothing goes to a paid API. Built for an LLM course in December 2026, for $0, on a laptop with an 8 GB GPU.
 
-**Status (Sun Dec 6):** works end to end (away mode, chat, fixes) and is measured on a 43-PR eval set. Distillation: the training data is made and the Colab training notebook is ready; the fine-tuned model hasn't been evaluated yet. Still to come: a hand-written grammar and the one-page report.
+**Status (Sun Dec 6):** works end to end (away mode, chat, fixes) and is measured on a 43-PR eval set. Distillation: Qwen3.5-4B was fine-tuned on a free Colab GPU and measured on the same set. It flagged fewer clean PRs (1 of 15 instead of 4) but explained fewer bugs (9 of 28 instead of 13), see [Results](#results). Still to come: the decision on the fine-tuned model (Wed Dec 9), a hand-written grammar and the one-page report.
 
 ![The chat page sums up what the bot did while you were away](docs/screenshots/chat_1_welcome_back.png)
 
@@ -27,9 +27,9 @@ The course asks us to show what we built (with screenshots, not a live demo), th
 | Multi-turn chat | The page sends the whole conversation to the model each time: follow-up questions build on earlier answers, and `apply` commits the fix proposed a few messages before | `docs/screenshots/chat_2_follow_up.png`, `chat_4_fix_proposal.png`, `github_pr5_after_apply.png` |
 | Schemas controlling the flow | Every review must fit a JSON schema built for that file: `file` and `line` can only be values GitHub accepts comments on, and `category` and `severity` come from fixed lists. Ollama turns the schema into a grammar, so every answer parses | `prbot/review.py` (`review_schema`) |
 | RAG with extra documents | A code index of the reviewed repository: functions cut with `ast`, searched by embeddings (`qwen3-embedding:0.6b`), BM25 keywords and exact names, merged with reciprocal rank fusion. Used by the chat's `search_code` tool, and by reviews with `--rag` | `docs/screenshots/chat_3_search_code.png`, `prbot/rag.py`, the RAG row in [Results](#results) |
-| Parameter changes vs compute and performance | 8 settings on the same 43 pull requests: thinking on or off, related code on or off, 3 models, PR text hidden, a security pass. Each reports quality and seconds per PR; the model bake-off adds speed and GPU memory | [Results](#results), `bakeoff/results/` |
+| Parameter changes vs compute and performance | 9 settings on the same 43 pull requests: thinking on or off, related code on or off, 3 models, our fine-tuned model, PR text hidden, a security pass. Each reports quality and seconds per PR; the model bake-off adds speed and GPU memory | [Results](#results), `bakeoff/results/` |
 | Tool calls and agents | The chat model chooses among 6 tools (`get_activity`, `get_review`, `list_pull_requests`, `search_code`, `propose_fix`, `review_pull_request`), and our code runs them. The watcher acts on its own while you're away | `prbot/agent.py`, `prbot/watcher.py` |
-| Distillation and fine-tuning | `mimo-v2.6` (9B) plants bugs in other open-source code and writes the reviews, code checks every answer, and Qwen3.5-4B is fine-tuned with LoRA on a free Colab GPU and loaded into Ollama | [Fine-tuning](#fine-tune-the-reviewer-distillation), `distill/` |
+| Distillation and fine-tuning | `mimo-v2.6` (9B) plants bugs in other open-source code and writes the reviews, code checks every answer, and Qwen3.5-4B is fine-tuned with LoRA on a free Colab GPU and loaded into Ollama. On the eval it flagged fewer clean PRs but explained fewer bugs | [Fine-tuning](#fine-tune-the-reviewer-distillation), [Results](#results), `distill/` |
 | Screenshots | Taken by a script, so they can be retaken after a change | `docs/screenshots/`, `scripts/take_screenshots.py` |
 | Challenges and observations | Every surprise, good or bad, with its evidence | [below](#challenges-and-observations), [docs/OBSERVATIONS.md](docs/OBSERVATIONS.md) |
 | One-page report | A draft, with every number traced to its source | [docs/REPORT_DRAFT.md](docs/REPORT_DRAFT.md), [docs/KEY_NUMBERS.md](docs/KEY_NUMBERS.md) |
@@ -52,7 +52,19 @@ The course asks us to show what we built (with screenshots, not a live demo), th
 - **Security bugs are the gap:** the default explained 3 of 10.
 - **Model bake-off (Tue Dec 1):** `qwen3.5:4b` was chosen, at 64 tokens/s in 4.0 GB of GPU memory against 45 tokens/s and 6.0 GB for `qwen3:8b` ([summary](bakeoff/results/SUMMARY.md)).
 - **Away mode:** 9 new pull requests reviewed and posted within two minutes, 2 to 4 s each.
-- Every number with its source: [docs/KEY_NUMBERS.md](docs/KEY_NUMBERS.md).
+
+**Fine-tuned model (Sun Dec 6).** `pr-reviewer-4b`, our fine-tuned Qwen3.5-4B ([how it was made](#fine-tune-the-reviewer-distillation)), next to the default on the same 43 pull requests, in one run. Full report: [bakeoff/results/eval-2026-12-06_1527.md](bakeoff/results/eval-2026-12-06_1527.md).
+
+| Model (both see only the diff) | Comment on the bug's line | Bug explained | Comments that are on real bugs | Clean PRs flagged | Seconds per PR |
+|---|---|---|---|---|---|
+| `qwen3.5:4b` (default) | 28/28 | 13/28 | 28/32 | 4/15 | 1.8 |
+| `pr-reviewer-4b` (fine-tuned) | 12/28 | 9/28 | 12/13 | 1/15 | 0.9 |
+
+- **Quieter, not smarter.** The fine-tuned model commented on 12 of the 28 bug PRs and on 1 clean PR. It explained 9 bugs, 2 of them security bugs (the default: 13 and 4). In its training data, 58% of the right answers were "no comment".
+- **The judge slipped both ways.** Claude Code read every explanation the judge rated correct. Two of the fine-tuned model's 9 are wrong: PR #14 says the change drops the Authorization header, but the bug is that it keeps it. The default stays at 13: one wrong explanation was rated correct and one right one wrong. So 7 against 13; a person hasn't checked this yet.
+- **Differences of one bug are noise.** The default explained 12 bugs on Dec 4 and 13 here, with the same prompts. Even at temperature 0 its wording changed on 18 of the 43 PRs.
+
+Every number with its source: [docs/KEY_NUMBERS.md](docs/KEY_NUMBERS.md).
 
 ![A review posted on GitHub: inline comments on the changed lines](docs/screenshots/github_pr10_review.png)
 
@@ -63,9 +75,11 @@ The course asks us to show what we built (with screenshots, not a live demo), th
 3. **More context hurt the 4B model.** Related code lowered correct explanations and doubled false alarms, so reviews leave it out by default.
 4. **Thinking didn't pay off.** The same accuracy at 7 to 8 times the time per PR, and it sometimes filled the 8K context window without answering, so the bot now asks again without thinking.
 5. **Small models are bad at counting and time.** The model invented time windows and miscounted pull requests, so both moved into code; the model only words the answer.
-6. **An LLM judge needs checking.** The first judge agreed with the reference labels on only 5 of 8 comments. Asking it two yes/no questions and computing the verdict in code fixed that. The labels were written by Claude Code, our coding assistant, so a person still needs to check them.
+6. **An LLM judge needs checking.** The first judge agreed with the reference labels on only 5 of 8 comments. Asking it two yes/no questions and computing the verdict in code fixed that. The labels were written by Claude Code, our coding assistant, so a person still needs to check them. It still slips: in the Dec 6 run it rated 3 wrong explanations correct (2 of them say the opposite of the bug) and 1 right one wrong.
 7. **Training data can give the answer away.** The teacher titled its correct fixes "Restore ...", so a model could learn to stay quiet whenever a title says "Restore". A simple classifier could tell a bug from its fix by the PR text alone 92% of the time; after the fixes' titles and descriptions were rewritten, 77%.
 8. **Long runs on a laptop.** It slept in the middle of runs, so the eval and the training-data run save every result as they go and can resume.
+9. **Fine-tuning made the reviewer quieter, not smarter.** Trained on 512 examples from the bigger model, Qwen3.5-4B flagged 1 clean PR instead of 4, and 12 of its 13 comments were on real bugs. But it commented on only 12 of the 28 bugs and explained 9 (7 after checking the judge), against the default's 13. In 58% of its training examples the right answer was "no comment", which probably taught it to stay quiet.
+10. **Free GPUs have limits of their own.** Colab's browser download stops at 2 GB and the model file is 2.8 GB, so the notebook now saves to Google Drive. Its first run also broke on a newer library version (`datasets` 4) that the laptop didn't have, so its cells could only be tested on Colab.
 
 All of them, with evidence: [docs/OBSERVATIONS.md](docs/OBSERVATIONS.md). Why things are built the way they are: [docs/DECISIONS.md](docs/DECISIONS.md).
 
@@ -243,7 +257,7 @@ ollama show pr-reviewer-4b                                       # must list "th
 .venv\Scripts\python bakeoff\eval_run.py --only 0,8              # it and the default on the 43 eval PRs (about 35 min)
 ```
 
-Every command that takes `--model` (`review`, `watch`, `chat`, `ask`, `fix`) can use it. The eval command puts it next to the default in one report: about 3 min of reviews, then about 30 min of judging, and it needs the judge model (step 10). Compare bugs explained (the default: 12 of 28) and clean PRs flagged (the default: 4 of 15).
+Every command that takes `--model` (`review`, `watch`, `chat`, `ask`, `fix`) can use it. The eval command puts it next to the default in one report: about 3 min of reviews, then about 30 min of judging, and it needs the judge model (step 10). Compare bugs explained and clean PRs flagged. Run 1's model explained 9 of 28 bugs and flagged 1 of 15 clean PRs; the default, in the same run, 13 and 4 ([Results](#results)).
 
 ### Make your own training data (optional, a night of GPU time)
 
