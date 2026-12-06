@@ -3,7 +3,7 @@
 A local AI code reviewer for GitHub pull requests (LLM course project).
 It watches a repo, reviews new PRs with a local model (Ollama) while you're away, posts inline comments and suggested fixes, and lets you ask a chatbot what it did.
 
-**Status (Sat Dec 5):** works end to end (away mode, chat, fixes) and is measured on a 43-PR eval set. Still to come: Phase 6 items 3–4 (distillation, whose training data is being made; a hand-written grammar) and the one-page report. How it's built: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). See also [docs/PLAN.md](docs/PLAN.md), [docs/DECISIONS.md](docs/DECISIONS.md) and [docs/OBSERVATIONS.md](docs/OBSERVATIONS.md).
+**Status (Sun Dec 6):** works end to end (away mode, chat, fixes) and is measured on a 43-PR eval set. Still to come: Phase 6 items 3–4 (distillation, whose training data is ready and whose training notebook still has to run on a free GPU; a hand-written grammar) and the one-page report. How it's built: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). See also [docs/PLAN.md](docs/PLAN.md), [docs/DECISIONS.md](docs/DECISIONS.md) and [docs/OBSERVATIONS.md](docs/OBSERVATIONS.md).
 
 ## Setup (Windows)
 
@@ -103,10 +103,20 @@ Close any other tab showing the chat page first: every page load counts as a vis
 .venv\Scripts\python -m distill.plant --jobs 30 --out data\distill\pilot    # a pilot: 30 functions (about 30 min)
 .venv\Scripts\python -m distill.plant --jobs 1300 --out data\distill\run1   # the full run: overnight; resumes if stopped, pauses on battery; run one copy only
 .venv\Scripts\python -m distill.verify data\distill\pilot --blind --out-name checked-blind.jsonl   # look at a run's bugs again
+.venv\Scripts\python -m distill.retitle data\distill\run1                 # rewrite the fixes' PR titles and descriptions (about 8 min)
+.venv\Scripts\python -m distill.tells data\distill\run1                   # how often the PR text alone tells a bug from its fix
 .venv\Scripts\python -m distill.build_dataset data\distill\run1           # train.jsonl, val.jsonl and preview.md
+.venv\Scripts\python -m distill.embed_data data\distill\run1              # put those two files inside the training notebook
 ```
 
-A teacher model (`mimo-v2.6`, thinking briefly) adds one realistic bug to a function from another installed package, never from `requests` (the eval repo), and writes the review comment plus a PR title and description that don't give the bug away. Code checks every answer, and the teacher takes a quick second look at each bug without seeing its comment, to drop edits that don't actually break anything. The same change backwards (a correct fix) and harmless edits (comments, docstrings, a renamed local, proven harmless by comparing syntax trees) become examples where the right review is empty. Every example is built with the reviewer's own prompt code, so the fine-tuned model trains on exactly the text it sees when reviewing. Keep the charger in and the lid open during a run. Why it's built this way: D52–D53 in [docs/DECISIONS.md](docs/DECISIONS.md); the pilots: `bakeoff/results/distill-pilots-2026-12-05.md`.
+A teacher model (`mimo-v2.6`, thinking briefly) adds one realistic bug to a function from another installed package, never from `requests` (the eval repo), and writes the review comment plus a PR title and description that don't give the bug away. Code checks every answer, and the teacher takes a quick second look at each bug without seeing its comment, to drop edits that don't actually break anything. The same change backwards (a correct fix) and harmless edits (comments, docstrings, a renamed local, proven harmless by comparing syntax trees) become examples where the right review is empty. The fixes get their PR text rewritten in a separate pass, because the teacher's own fix titles said "Restore ..." and gave the answer away (D54). Every example is built with the reviewer's own prompt code, so the fine-tuned model trains on exactly the text it sees when reviewing. Keep the charger in and the lid open during a run. Why it's built this way: D52–D54 in [docs/DECISIONS.md](docs/DECISIONS.md); the pilots: `bakeoff/results/distill-pilots-2026-12-05.md`; run 1: `bakeoff/results/distill-run1-sample-2026-12-06.md`.
+
+**Training** runs on a free GPU: open [distill/train_reviewer.ipynb](distill/train_reviewer.ipynb) in Colab (T4) or Kaggle and run all cells. The notebook carries run 1's `train.jsonl` and `val.jsonl` (put in by `distill.embed_data`), so nothing needs uploading. It trains a LoRA on Qwen3.5-4B, tries it on the held-out examples and exports a Q4_K_M GGUF. Save that as `data\distill\model\pr-reviewer-Q4_K_M.gguf`, then:
+
+```powershell
+ollama create pr-reviewer-4b -f distill\pr-reviewer.Modelfile   # same renderer, parser and settings as qwen3.5:4b
+ollama show pr-reviewer-4b                                       # must list "thinking" under Capabilities
+```
 
 ## Model bake-off (Phase 0)
 

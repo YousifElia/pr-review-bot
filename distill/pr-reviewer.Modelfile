@@ -1,0 +1,17 @@
+# The fine-tuned reviewer from distill/train_reviewer.ipynb, set up like qwen3.5:4b (same renderer,
+# parser and sampling parameters, from `ollama show qwen3.5:4b --modelfile`), so the weights are the
+# only difference. Save the notebook's GGUF as data/distill/model/pr-reviewer-Q4_K_M.gguf, then:
+#
+#   ollama create pr-reviewer-4b -f distill/pr-reviewer.Modelfile
+#   ollama show pr-reviewer-4b
+#
+# `ollama show` must list "thinking" under Capabilities: the bot sends think=false only to models
+# that have it (prbot/llm.py), and without it the qwen3.5 renderer turns thinking on.
+FROM ../data/distill/model/pr-reviewer-Q4_K_M.gguf
+TEMPLATE {{ .Prompt }}
+RENDERER qwen3.5
+PARSER qwen3.5
+PARAMETER top_k 20
+PARAMETER top_p 0.95
+PARAMETER presence_penalty 1.5
+PARAMETER temperature 1

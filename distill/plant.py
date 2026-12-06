@@ -405,6 +405,23 @@ def on_ac_power() -> bool:
     return status.ac_line != 0  # 0 on battery, 1 on the charger, 255 unknown
 
 
+def wait_for_power(allow_battery: bool = False) -> float:
+    """A run takes hours of GPU time: on battery it would empty the battery, so it pauses (and lets
+    Windows sleep) until the charger is back. Returns the seconds waited."""
+    from prbot.watcher import keep_awake
+
+    if allow_battery or on_ac_power():
+        return 0.0
+    start = time.monotonic()
+    keep_awake(False)
+    print(f"{datetime.now():%H:%M} on battery: paused until the charger is connected (checked every minute)", flush=True)
+    while not on_ac_power():
+        time.sleep(60)
+    print(f"{datetime.now():%H:%M} charger connected: carrying on", flush=True)
+    keep_awake(True)
+    return time.monotonic() - start
+
+
 def read_jsonl(path: Path) -> list[dict]:
     """The records in a .jsonl file, skipping a line that doesn't parse (one cut off by a power loss).
 
@@ -470,25 +487,10 @@ def main(argv: list[str] | None = None) -> None:
     tally: Counter = Counter()
     began = time.monotonic()
     waited = 0.0
-
-    def wait_for_power() -> float:
-        """A run takes hours of GPU time: on battery it would empty the battery, so it pauses (and lets
-        Windows sleep) until the charger is back. Returns the seconds waited."""
-        if args.allow_battery or on_ac_power():
-            return 0.0
-        start = time.monotonic()
-        keep_awake(False)
-        print(f"{datetime.now():%H:%M} on battery: paused until the charger is connected (checked every minute)", flush=True)
-        while not on_ac_power():
-            time.sleep(60)
-        print(f"{datetime.now():%H:%M} charger connected: carrying on", flush=True)
-        keep_awake(True)
-        return time.monotonic() - start
-
     keep_awake(True)
     try:
         for i, c in enumerate(todo, 1):
-            waited += wait_for_power()
+            waited += wait_for_power(args.allow_battery)
             rec = run_job(llm, c, args.think, check_again=args.check_again, salvage=args.salvage)
             with open(out / ("raw.jsonl" if rec["accepted"] else "rejected.jsonl"), "a", encoding="utf-8") as f:
                 f.write(json.dumps(rec, ensure_ascii=False) + "\n")

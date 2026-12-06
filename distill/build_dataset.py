@@ -7,7 +7,10 @@ Each accepted answer gives up to three kinds of example:
   clean_fix      the same change backwards (it fixes the bug); the answer is {"comments": []}
   clean_refactor a harmless edit (comment, docstring, a local renamed); the answer is {"comments": []}
 The clean ones teach the model to stay quiet on correct changes: a bug-fix diff has real logic
-changes, so "something changed" can't be what triggers a comment.
+changes, so "something changed" can't be what triggers a comment. A clean_fix takes its title and
+description from the folder's fix_texts.jsonl (distill.retitle) when there is one, since the
+teacher's own fix_title says what it is ("Restore ..."); a bug without an accepted rewrite then
+gets no clean_fix.
 
 Writes train.jsonl and val.jsonl (one {"messages": [system, user, assistant], "meta": {...}} per
 line: the chat format Unsloth/TRL's SFT trainers read) and preview.md (examples to read).
@@ -28,6 +31,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from distill.plant import read_jsonl  # noqa: E402
+from distill.retitle import load_fix_texts  # noqa: E402
 from prbot.diff import parse_diff  # noqa: E402
 from prbot.review import CHARS_PER_TOKEN, FileReview, build_messages  # noqa: E402
 
@@ -53,7 +57,8 @@ def _example(diff: str, title: str, body: str | None, comments: list[dict], kind
                      "category": comments[0]["category"] if comments else None}}
 
 
-def examples_from(rec: dict, rng: random.Random) -> list[dict]:
+def examples_from(rec: dict, rng: random.Random, fix_texts: dict[str, dict] | None = None) -> list[dict]:
+    """fix_texts: the run's rewritten fix texts by id (distill.retitle), or None to use the record's own."""
     if rec["kind"] == "refactor":
         return [_example(rec["diff"], rec["title"], rec["description"], [], "clean_refactor", rec, rng)]
     comment = {"line": rec["comment_line"], "comment": rec["comment"], "category": rec["category"],
@@ -62,7 +67,13 @@ def examples_from(rec: dict, rng: random.Random) -> list[dict]:
         comment["suggestion"] = rec["suggestion"]
     out = [_example(rec["diff"], rec["title"], rec["description"], [comment], "bug", rec, rng)]
     if rng.random() < CLEAN_FIX_SHARE:
-        out.append(_example(rec["reverse_diff"], rec["fix_title"], rec["fix_description"], [], "clean_fix", rec, rng))
+        if fix_texts is None:
+            title, body = rec["fix_title"], rec["fix_description"]
+        elif rec["id"] in fix_texts:
+            title, body = fix_texts[rec["id"]]["title"], fix_texts[rec["id"]]["description"]
+        else:
+            return out
+        out.append(_example(rec["reverse_diff"], title, body, [], "clean_fix", rec, rng))
     return out
 
 
@@ -95,16 +106,18 @@ def main(argv: list[str] | None = None) -> None:
     ap.add_argument("--preview", type=int, default=12, help="examples in preview.md")
     args = ap.parse_args(argv)
 
-    records, seen = [], set()
+    records, seen, texts_for = [], set(), {}
     for folder in args.folders:
+        fix_texts = load_fix_texts(Path(folder))
         for rec in read_jsonl(Path(folder) / "raw.jsonl"):
             if rec["id"] not in seen:  # a function tried in two runs counts once
                 seen.add(rec["id"])
                 records.append(rec)
+                texts_for[rec["id"]] = fix_texts
     rng = random.Random(args.seed)
     train, val = [], []
     for rec in sorted(records, key=lambda r: r["id"]):
-        for ex in examples_from(rec, rng):
+        for ex in examples_from(rec, rng, texts_for[rec["id"]]):
             (val if is_val(rec["rel_path"]) else train).append(ex)
     rng.shuffle(train)
     rng.shuffle(val)
@@ -126,6 +139,12 @@ def main(argv: list[str] | None = None) -> None:
         print(f"  {kind:15} {n}")
     cats = Counter(e["meta"]["category"] for e in train + val if e["meta"]["kind"] == "bug")
     print(f"  bugs by category: {dict(cats)}")
+    bugs = [r for r in records if r["kind"] == "bug"]
+    rewritten = [r for r in bugs if texts_for[r["id"]] is not None]
+    if rewritten:
+        missing = sum(r["id"] not in texts_for[r["id"]] for r in rewritten)
+        print(f"  clean_fix texts rewritten by distill.retitle; {missing} of {len(rewritten)} bugs have no accepted "
+              f"rewrite, so no clean_fix")
     if sizes:
         print(f"  tokens per example (estimated): median {sizes[len(sizes) // 2]}, max {sizes[-1]}")
 

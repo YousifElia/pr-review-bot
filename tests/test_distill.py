@@ -4,7 +4,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from distill import build_dataset, plant, verify
+from distill import build_dataset, embed_data, plant, retitle, tells, verify
 from distill.edits import equivalent, func_header, git_diff, invented_names, only_strings_differ, replace_lines
 from distill.sources import Candidate, CopyIndex, code_tokens, find_candidates, pick, shingles, skip_file
 from prbot.diff import parse_diff, render
@@ -434,3 +434,110 @@ def test_examples_use_the_reviewers_exact_prompt_and_valid_answers(monkeypatch):
     assert json.loads(fix["messages"][2]["content"]) == {"comments": []}
     assert "Fix clamping" in fix["messages"][1]["content"]
     assert bug["meta"]["kind"] == "bug" and fix["meta"]["kind"] == "clean_fix"
+
+
+# --- rewriting the fixes' pull request text ------------------------------------------------------
+
+NEUTRAL = {"title": "Clamp values below low to low",
+           "description": "Values under the lower bound are now replaced by it, so every result is in range."}
+
+
+@pytest.mark.parametrize("answer, reason", [
+    ({**NEUTRAL, "title": "Restore clamping of low values"}, '"Restore"'),
+    ({**NEUTRAL, "description": "This reverts the change to the lower bound check."}, '"reverts"'),
+    ({**NEUTRAL, "title": "Fix bug in clamp_all"}, '"bug"'),
+    ({**NEUTRAL, "description": "Clamp again so that values below low are replaced."}, '"again"'),
+    ({**NEUTRAL, "description": "The check on line 9 now compares with low."}, "line number"),
+    ({**NEUTRAL, "description": "Short."}, "characters"),
+])
+def test_fix_text_check_rejects_words_that_point_back(answer, reason):
+    with pytest.raises(plant.Reject, match=reason):
+        retitle.check_text(answer)
+
+
+def test_fix_text_check_accepts_plain_text_including_falls_back_to():
+    assert retitle.check_text(NEUTRAL) == NEUTRAL
+    fallback = {"title": "Use UTF-8 when no encoding is given",
+                "description": "The reader falls back to UTF-8 when the caller passes no encoding."}
+    assert retitle.check_text(fallback) == fallback
+
+
+def test_function_after_is_the_packages_own_code_while_it_holds_the_fix(site):
+    rec = {"id": CLAMP.id, **plant.check_bug(GOOD_BUG, CLAMP, LINES, "pkg/mod.py")}
+    assert retitle.function_after(rec, {CLAMP.id: CLAMP}, site) == "\n".join(LINES[4:15])
+    assert retitle.function_after(rec, {}, site) is None
+    (site / "pkg" / "mod.py").write_text(MODULE.replace("if v < low:", "if v <= low:"), encoding="utf-8")
+    assert retitle.function_after(rec, {CLAMP.id: CLAMP}, site) is None
+
+
+def test_style_examples_are_other_bugs_and_stay_the_same_between_runs():
+    bugs = [{"id": f"pkg/m{i}.py::f", "title": f"Speed up f{i}", "description": "Faster."} for i in range(10)]
+    picked = retitle.style_examples(bugs[0], bugs)
+    assert len(picked) == 3 and bugs[0] not in picked and picked == retitle.style_examples(bugs[0], bugs)
+
+
+def test_rewrite_shows_the_style_examples_the_function_and_the_diff_and_retries_once_with_the_reason():
+    rec = {"id": CLAMP.id, "repo_path": "pkg/mod.py", **plant.check_bug(GOOD_BUG, CLAMP, LINES, "pkg/mod.py")}
+    leaky = {**NEUTRAL, "title": "Restore clamping"}
+    teacher = FakeTeacher(leaky, NEUTRAL)
+    examples = [{"id": "other.py::g", "title": "Simplify g", "description": None}]
+    out = retitle.rewrite(teacher, rec, "\n".join(LINES[4:15]), examples)
+    assert out["accepted"] and out["attempts"] == 2 and '"Restore"' in out["first_reason"]
+    assert (out["title"], out["description"]) == (NEUTRAL["title"], NEUTRAL["description"])
+    assert out["style_from"] == ["other.py::g"]
+    first = teacher.calls[0][0][1]["content"]
+    assert "1. Title: Simplify g\n   Description: (none)\n" in first and "for their style only" in first
+    assert "The function after the change:" in first and "+        if v < low:" in first and "diff --git" not in first
+    retry = teacher.calls[1][0]
+    assert [m["role"] for m in retry] == ["system", "user", "assistant", "user"] and '"Restore"' in retry[3]["content"]
+    bad = retitle.rewrite(FakeTeacher(leaky), rec, None)
+    assert not bad["accepted"] and bad["attempts"] == 2 and '"Restore"' in bad["reason"]
+
+
+def test_clean_fix_takes_the_rewritten_text_and_is_skipped_without_one(monkeypatch):
+    monkeypatch.setattr(build_dataset, "CLEAN_FIX_SHARE", 1.0)
+    monkeypatch.setattr(build_dataset, "NO_DESCRIPTION_SHARE", 0.0)
+    rec = {"id": CLAMP.id, "kind": "bug", "package": "pkg", "rel_path": "pkg/mod.py",
+           **plant.check_bug(GOOD_BUG, CLAMP, LINES, "pkg/mod.py")}
+    bug, fix = build_dataset.examples_from(rec, random.Random(0), {CLAMP.id: NEUTRAL})
+    assert NEUTRAL["title"] in fix["messages"][1]["content"] and "Fix clamping" not in fix["messages"][1]["content"]
+    assert json.loads(fix["messages"][2]["content"]) == {"comments": []}
+    assert [e["meta"]["kind"] for e in build_dataset.examples_from(rec, random.Random(0), {})] == ["bug"]
+
+
+def test_tells_accuracy_is_one_for_a_giveaway_word_and_a_half_for_identical_texts():
+    giveaway = [(f"f{i}", {"simplify", f"name{i}"}, {"restore", f"name{i}"}) for i in range(40)]
+    assert tells.accuracy(giveaway) == 1.0
+    identical = [(f"f{i}", {"update", f"name{i}"}, {"update", f"name{i}"}) for i in range(40)]
+    assert tells.accuracy(identical) == 0.5
+
+
+def test_embedded_data_cell_writes_the_same_bytes_and_is_replaced_not_added(tmp_path, monkeypatch):
+    data = tmp_path / "run"
+    data.mkdir()
+    files = {"train.jsonl": '{"a": "café \u0085"}\n{"b": 2}\n'.encode("utf-8"), "val.jsonl": b'{"c": 3}\n'}
+    for name, content in files.items():
+        (data / name).write_bytes(content)
+    notebook = {"cells": [
+        {"cell_type": "markdown", "metadata": {}, "source": ["## The data"]},
+        {"cell_type": "code", "metadata": {}, "outputs": [], "execution_count": None,
+         "source": ["import glob, json, os\n", "print('data cell')"]},
+    ]}
+    embed_data.embed(notebook, data, today="2026-12-06")
+    embed_data.embed(notebook, data, today="2026-12-07")
+    kinds = [c["cell_type"] for c in notebook["cells"]]
+    assert kinds == ["markdown", "code", "code"]
+    cell = notebook["cells"][1]
+    source = "".join(cell["source"])
+    assert cell["metadata"] == {"cellView": "form"} and source.startswith(embed_data.TITLE)
+    assert "on 2026-12-07: train.jsonl (2 examples), val.jsonl (1 examples)" in source
+
+    work = tmp_path / "colab"
+    work.mkdir()
+    monkeypatch.chdir(work)
+    exec(source, {})
+    assert {name: (work / name).read_bytes() for name in files} == files
+
+    digest = embed_data.hashlib.sha256(files["val.jsonl"]).hexdigest()
+    with pytest.raises(AssertionError, match="val.jsonl came out different"):
+        exec(source.replace(digest, "0" * 64), {})
