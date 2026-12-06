@@ -224,15 +224,15 @@ The notebook carries the training file, so there is nothing to upload.
 
 1. Open [distill/train_reviewer.ipynb in Colab](https://colab.research.google.com/github/YousifElia/pr-review-bot/blob/main/distill/train_reviewer.ipynb). If the repository is private, Colab first asks you to connect your GitHub account: tick **Include private repos**.
 2. **Runtime → Change runtime type → T4 GPU → Save.**
-3. **Runtime → Run all.** Colab warns that the notebook wasn't written by Google; choose **Run anyway**.
+3. **Runtime → Run all.** Colab warns that the notebook wasn't written by Google; choose **Run anyway**. Then it asks for access to your Google Drive: allow it, as the results are saved there.
 4. Keep the tab open. The notebook installs Unsloth, trains a LoRA adapter on Qwen3.5-4B (2 passes over 512 examples), tries it on the 36 held-out examples and exports a GGUF file.
-5. At the end, Colab downloads `pr-reviewer-lora.zip` and `pr-reviewer-Q4_K_M.gguf` (about 2.7 GB). If the download stalls, set `COPY_TO_DRIVE = True` in the last cell and run it, to copy both to your Google Drive.
+5. At the end, the notebook copies `pr-reviewer-lora.zip` and `pr-reviewer-Q4_K_M.gguf` (2.8 GB) to your Google Drive (**My Drive**; it needs about 3 GB free). Download both from [drive.google.com](https://drive.google.com); for the GGUF, Drive says it can't scan large files for viruses: choose **Download anyway**. Colab's own browser download stops at 2 GB, too small for the GGUF.
 
 Kaggle works too: **Settings → Accelerator → GPU T4 x2** and **Internet on**, then **Run all**, and download the files from the **Output** panel.
 
 ### Use the trained model
 
-Not tried yet: the first training run is under way. The GGUF file is too big for GitHub, so share it some other way (Google Drive, for example) or train your own copy.
+Run 1's model went through these steps on Sun Dec 6. The GGUF file is too big for GitHub, so share it some other way (Google Drive, for example) or train your own copy.
 
 ```powershell
 mkdir data\distill\model
