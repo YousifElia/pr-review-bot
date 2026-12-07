@@ -93,8 +93,9 @@ def _numbered(text: str, line: int, before: int = 20, after: int = 10) -> str:
     return "\n".join(f"{n:>5}{' >' if n == line else '  '} | {lines[n - 1]}" for n in range(lo, hi + 1))
 
 
-def _reader(gh: GitHub, ref: str) -> fixcheck.ReadFile:
-    """The repo's files at `ref`, for the checks: None for a file that doesn't exist. Cached."""
+def reader(gh: GitHub, ref: str) -> fixcheck.ReadFile:
+    """The repo's files at `ref`, for the checks (fixes here, review suggestions in jobs.py): None for a
+    file that doesn't exist. Cached."""
     cache: dict[str, str | None] = {}
 
     def read(path: str) -> str | None:
@@ -140,7 +141,7 @@ def propose(gh: GitHub, llm: Ollama, store: Store, number: int, think: bool = Tr
         return {"pr": number, "error": "the PR has new commits since its last review; review it again first"}
 
     findings = sorted(review["comments"], key=lambda c: SEVERITY_RANK.get(c["severity"], 9))[:MAX_FIXES]
-    read = _reader(gh, head)
+    read = reader(gh, head)
     files: dict[str, dict] = {}
     fixes: list[Fix] = []
     # Bottom-up within each file, so a multi-line replacement doesn't shift the next target line.

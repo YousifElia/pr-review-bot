@@ -25,6 +25,23 @@ def test_finished_reviews_keep_their_comments(tmp_path):
     assert summary["categories"] == ["security"] and summary["severities"] == ["major"]
 
 
+def test_earlier_findings_are_the_prs_other_commits_newest_first(tmp_path):
+    store = Store(tmp_path / "t.sqlite")
+
+    def review(pr: int, sha: str, comment: str) -> None:
+        rid = store.start_review(pr, sha, "Title", "m", "watcher")
+        store.finish_review(rid, [{"file": "a.py", "line": 3, "severity": "major", "category": "bug",
+                                   "comment": comment}], 1.0, posted=True, url=None)
+
+    review(4, "a1", "Found on the first commit.")
+    review(4, "b2", "Found on the second commit.")
+    review(5, "c1", "Found on another PR.")
+    assert [f["comment"] for f in store.earlier_findings(4, "c3")] == [
+        "Found on the second commit.", "Found on the first commit."]
+    assert [f["comment"] for f in store.earlier_findings(4, "b2")] == ["Found on the first commit."]  # not its own
+    assert store.earlier_findings(6, "d1") == []
+
+
 def test_events_since_and_state(tmp_path):
     store = Store(tmp_path / "t.sqlite")
     store.event("pr_opened", "PR #1 is open", pr=1)

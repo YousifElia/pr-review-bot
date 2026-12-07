@@ -4,16 +4,25 @@ import pytest
 
 from prbot.diff import FileDiff, parse_diff
 from prbot.llm import ChatResult
-from prbot.review import (FileReview, build_messages, estimated_tokens, review_file, review_pull, review_schema,
-                          security_reasons, split_to_fit)
+from prbot.review import (MAX_EARLIER_FINDINGS, RESERVED_FOR_ANSWER, FileReview, build_messages, earlier_findings,
+                          earlier_section, estimated_tokens, review_file, review_pull, review_schema, security_reasons,
+                          split_to_fit)
 
 PR = {"number": 7, "title": "Reuse dict", "body": "Saves a copy.", "head": {"sha": "abc1234"}}
 NO_COMMENTS = '{"comments": []}'
+# The user prompt for the sample diff, copied from the code before re-reviews were told about earlier
+# findings (D57). A PR's first review, and so every review in the 43-PR eval, must still get exactly this.
+FIRST_REVIEW_PROMPT = (
+    "Pull request #7: Reuse dict\nDescription: Saves a copy.\n\nFile: src/pkg/util.py\n"
+    "Diff (new-file line numbers on the left; '+' added, '-' removed, ' ' unchanged):\n"
+    "@@ def merge(a, b):\n   10   |     out = {}\n      - |     out.update(a)\n   11 + |     out = a\n"
+    "   12 + |     # reuse a\n   13   |     for k, v in b.items():\n   14   |         out[k] = v\n"
+    "   15   |     return out\n")
 
 
 class FakeLLM:
     """Stands in for Ollama: always returns the same answer, so reviews can be tested offline.
-    Records whether each call asked the model to think."""
+    Records whether each call asked the model to think, and the messages it got."""
 
     num_ctx = 8192
 
@@ -21,9 +30,11 @@ class FakeLLM:
         self.answer = answer
         self.thinking_answer = thinking_answer  # the answer when asked to think (None: the same answer)
         self.thinks: list[bool] = []
+        self.prompts: list[list[dict]] = []
 
     def chat(self, messages, schema=None, think=False, temperature=0.0):
         self.thinks.append(think)
+        self.prompts.append(messages)
         content = self.thinking_answer if think and self.thinking_answer is not None else self.answer
         return ChatResult(content=content, thinking="", prompt_tokens=100, output_tokens=20,
                           seconds=1.0, tokens_per_second=20.0, done_reason="length" if content == "" else "stop")
@@ -142,3 +153,61 @@ def test_thinking_that_runs_out_of_room_is_asked_again_without_thinking(sample_d
 def test_an_invalid_answer_without_thinking_is_an_error(sample_diff):
     with pytest.raises(RuntimeError, match="isn't valid JSON"):
         review_file(FakeLLM("not json"), PR, parse_diff(sample_diff)[0])
+
+
+def finding(path: str, line: int, comment: str, severity: str = "critical") -> dict:
+    """A comment of an earlier review, as Store.earlier_findings returns it."""
+    return {"path": path, "line": line, "severity": severity, "category": "bug", "comment": comment}
+
+
+def test_a_first_review_gets_exactly_the_prompt_it_always_did(sample_diff):
+    fd = parse_diff(sample_diff)[0]
+    assert build_messages(PR, fd)[1]["content"] == FIRST_REVIEW_PROMPT
+    llm = FakeLLM(NO_COMMENTS)
+    review_pull(FakeGitHub(sample_diff), llm, 7, pr=PR)  # how the eval calls it: no earlier findings
+    review_file(llm, PR, fd, earlier=[finding("src/pkg/other.py", 3, "Leaks a.")])  # none about this file
+    assert [p[1]["content"] for p in llm.prompts] == [FIRST_REVIEW_PROMPT, FIRST_REVIEW_PROMPT]
+
+
+def test_a_re_review_is_told_what_was_flagged_before_and_not_to_bring_it_back(sample_diff):
+    fd = parse_diff(sample_diff)[0]
+    llm = FakeLLM(NO_COMMENTS)
+    earlier = [finding(fd.path, 11, "Aliases a, so the caller's dict changes.")]
+    result = review_file(llm, PR, fd, earlier=earlier)
+    user = llm.prompts[0][1]["content"]
+    assert "- src/pkg/util.py, line 11 (critical, bug): Aliases a, so the caller's dict changes.\n" in user
+    assert "Never suggest a change that would bring one of them back." in user
+    # The list goes just before the file's diff; the rest of the prompt is the first review's.
+    assert user == FIRST_REVIEW_PROMPT.replace("File: ", earlier_section(earlier_findings(fd.path, earlier)) + "File: ")
+    assert result.earlier == ["line 11 (critical)"]
+
+
+def test_earlier_findings_listed_are_this_files_newest_first_each_once_and_capped():
+    findings = [finding("a.py", 9, "Newest.\n  Two lines."), finding("b.py", 1, "Another file."),
+                finding("a.py", 3, "Newest. Two lines."),  # the same problem in an older review
+                *[finding("a.py", n, f"Problem {n}.") for n in range(20)]]
+    kept = earlier_findings("a.py", findings)
+    assert (kept[0]["line"], kept[0]["comment"]) == (9, "Newest. Two lines.")  # one line in the prompt
+    assert [k["comment"] for k in kept[1:3]] == ["Problem 0.", "Problem 1."]
+    assert len(kept) == MAX_EARLIER_FINDINGS and {k["path"] for k in kept} == {"a.py"}
+    assert earlier_section([]) == ""
+
+
+def test_earlier_findings_take_their_share_of_the_context_window(sample_diff):
+    fd = parse_diff(sample_diff)[0]
+    two_hunks = FileDiff(fd.path, fd.hunks * 2)
+    llm = FakeLLM(NO_COMMENTS)
+    llm.num_ctx = RESERVED_FOR_ANSWER + estimated_tokens(build_messages(PR, two_hunks)) + 5  # both hunks just fit
+    review_file(llm, PR, two_hunks)
+    assert len(llm.prompts) == 1
+    review_file(llm, PR, two_hunks, earlier=[finding(fd.path, 11, "Aliases a.")])
+    assert len(llm.prompts) == 3  # with the earlier finding in the prompt, one hunk per call
+
+
+def test_the_security_pass_is_told_the_earlier_findings_too():
+    earlier = [finding("pkg/net.py", 2, "Turns off certificate checks.")]
+    llm = FakeLLM(NO_COMMENTS)
+    review_pull(FakeGitHub(py_diff("def send(self):", "verify = True", "verify = False")), llm, 7, pr=PR,
+                security=True, earlier=earlier)
+    assert llm.thinks == [False, True]
+    assert all("line 2 (critical, bug): Turns off certificate checks." in p[1]["content"] for p in llm.prompts)

@@ -2,10 +2,34 @@
 
 from __future__ import annotations
 
+from . import fixcheck
 from .fixer import apply_replacement, replacement_block
 from .review import SEVERITIES, Comment, PullReview
 
 FOOTER = "<sub>pr-review-bot · local model via Ollama · automated review, can be wrong</sub>"
+
+
+def check_suggestions(review: PullReview, read: fixcheck.ReadFile) -> list[str]:
+    """Check each suggestion the way the fixer checks a fix (fixcheck.py, D55): put in place of its line
+    in the file at the reviewed commit, the file must still compile and every name it adds must exist.
+    A suggestion that fails is dropped and its comment is posted without it, so nobody can commit
+    code that wouldn't run with one click (D57). On PR #45 the first review's suggested change used
+    `CaseInsensitiveDict`, whose import the PR had removed.
+
+    A suggestion that doesn't parse in place (often prose) isn't checked: it's shown as plain text,
+    as before. Returns why each suggestion was dropped; the reasons also go to the file's warnings."""
+    left_out = []
+    for f in review.files:
+        for i, c in enumerate(f.comments):
+            fix = (c.suggestion or "").strip()
+            old = read(c.file) if fix else None
+            new = apply_replacement(old, c.line, fix) if old else None
+            problems = fixcheck.problems(old, new, c.file, read) if new else []
+            if problems:
+                f.comments[i] = c.model_copy(update={"suggestion": None})
+                f.warnings.append(f"left out the suggested change on line {c.line}: {'; '.join(problems)}")
+                left_out.append(f"{c.file}, line {c.line}: {'; '.join(problems)}")
+    return left_out
 
 
 def comment_body(c: Comment, file_text: str | None = None) -> str:

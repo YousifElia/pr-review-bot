@@ -7,9 +7,10 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
+from .fixer import reader
 from .github import GitHub
 from .llm import Ollama
-from .post import review_payload
+from .post import check_suggestions, review_payload
 from .review import SEVERITIES, PullReview, review_pull
 from .store import Store
 
@@ -52,18 +53,19 @@ def run_review_job(gh: GitHub, llm: Ollama, store: Store, number: int, post: boo
                    security: bool = False) -> JobResult:
     pr = pr or gh.pull(number)
     head, title = pr["head"]["sha"], pr["title"]
+    earlier = store.earlier_findings(number, head)  # what the bot flagged on this PR's older commits (D57)
     review_id = store.start_review(number, head, title, llm.model, source)
     store.event("review_started", f'Started reviewing PR #{number} "{title}" (commit {head[:7]}) with {llm.model}',
                 pr=number)
     try:
         review = review_pull(gh, llm, number, keep_nits=keep_nits, pr=pr, retriever=retriever, think=think,
-                             security=security)
+                             security=security, earlier=earlier)
         url = None
+        left_out: list[str] = []
         if post:
-            texts: dict[str, str] = {}  # files at the reviewed commit, to check suggestions in place
-            for c in review.comments:
-                if c.suggestion and c.file not in texts:
-                    texts[c.file] = gh.get_file(c.file, review.head_sha)[0]
+            read = reader(gh, review.head_sha)  # the repo at the reviewed commit, each file fetched once
+            left_out = check_suggestions(review, read)  # drops suggested changes that wouldn't run (D57)
+            texts = {c.file: read(c.file) for c in review.comments if c.suggestion}
             body, inline = review_payload(review, llm.model, texts)
             url = gh.create_review(number, review.head_sha, body, inline).get("html_url")
     except Exception as exc:
@@ -74,7 +76,9 @@ def run_review_job(gh: GitHub, llm: Ollama, store: Store, number: int, post: boo
     result = JobResult(review=review, url=url, posted=post)
     store.finish_review(review_id, result.comments, review.seconds, posted=post, url=url)
     where = "posted on GitHub" if post else "not posted"
+    dropped = (f"; left out {len(left_out)} suggested change{'s' if len(left_out) != 1 else ''} that wouldn't run"
+               if left_out else "")
     store.event("review_posted" if post else "review_done",
-                f'Reviewed PR #{number} "{title}" ({where}): {describe_counts(result.comments)}, {review.seconds:.0f} s',
-                pr=number)
+                f'Reviewed PR #{number} "{title}" ({where}): {describe_counts(result.comments)}, '
+                f'{review.seconds:.0f} s{dropped}', pr=number)
     return result

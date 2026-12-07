@@ -36,7 +36,8 @@ from .github import GitHub
 from .jobs import describe_counts, run_review_job
 from .llm import Ollama
 from .rag import CodeIndex, OllamaEmbedder, Retriever
-from .review import PullReview, build_messages, estimated_tokens, review_pull, review_schema
+from .review import (PullReview, build_messages, earlier_findings, earlier_section, estimated_tokens, review_pull,
+                     review_schema)
 from .store import Store, local_time
 from .watcher import watch
 
@@ -55,6 +56,12 @@ def make_retriever(s: Settings, use_rag: bool) -> Retriever | None:
     return Retriever(open_index(s))
 
 
+def stored_findings(number: int, head_sha: str) -> list[dict]:
+    """What the bot's reviews of this PR's older commits found (D57), so `review N` and `show-prompt N`
+    use the prompt the watcher would. Nothing when this laptop has no database yet."""
+    return Store(DB_PATH).earlier_findings(number, head_sha) if DB_PATH.exists() else []
+
+
 def print_review(review: PullReview, model: str) -> None:
     print(f"PR #{review.number}: {review.title}  (commit {review.head_sha[:7]}, model {model})")
     for f in review.files:
@@ -62,6 +69,8 @@ def print_review(review: PullReview, model: str) -> None:
         print(f"\n{f.path}: {len(f.comments)} comment(s), {f.dropped} nit/style comment(s) dropped, "
               f"{f.seconds:.1f} s, {f.prompt_tokens} prompt tokens, {speed}")
         print(f"  related code shown: {', '.join(f.context) or 'none'}")
+        if f.earlier:
+            print(f"  told what earlier reviews of this PR flagged: {', '.join(f.earlier)}")
         for c in f.comments:
             print(f"  line {c.line} [{c.severity} / {c.category}] {c.comment}")
             if c.suggestion:
@@ -103,9 +112,10 @@ def cmd_show_prompt(args: argparse.Namespace) -> None:
     gh = GitHub(s.github_repo, s.github_token)
     retriever = make_retriever(s, args.rag)
     pr = gh.pull(args.number)
+    earlier = stored_findings(args.number, pr["head"]["sha"])
     for fd in parse_diff(gh.pull_diff(args.number)):
         context, names = retriever.context_for(fd) if retriever else ("", [])
-        messages = build_messages(pr, fd, context)
+        messages = build_messages(pr, fd, context, earlier_section(earlier_findings(fd.path, earlier)))
         allowed = review_schema(fd)["properties"]["comments"]["items"]["properties"]["line"]["enum"]
         print(f"===== {fd.path}: about {estimated_tokens(messages)} prompt tokens; "
               f"related code: {', '.join(names) or 'none'}")
@@ -120,8 +130,10 @@ def cmd_review(args: argparse.Namespace) -> None:
     llm = Ollama(s.ollama_url, model, s.num_ctx)
     retriever = make_retriever(s, args.rag)
     if not args.post:
-        print_review(review_pull(gh, llm, args.number, keep_nits=args.keep_nits, retriever=retriever,
-                                 think=args.think, security=args.security_pass), model)
+        pr = gh.pull(args.number)
+        print_review(review_pull(gh, llm, args.number, keep_nits=args.keep_nits, pr=pr, retriever=retriever,
+                                 think=args.think, security=args.security_pass,
+                                 earlier=stored_findings(args.number, pr["head"]["sha"])), model)
         print("\nNothing posted. Add --post to post this review on GitHub.")
         return
     if not s.github_token:

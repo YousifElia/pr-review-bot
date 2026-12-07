@@ -162,6 +162,19 @@ class Store:
                 "WHERE review_id = ? ORDER BY line", (row["id"],)).fetchall()
         return {**dict(row), "comments": [dict(c) for c in comments]}
 
+    def earlier_findings(self, pr: int, head_sha: str) -> list[dict]:
+        """The comments of the bot's reviews of this PR's other commits, newest review first: what a
+        re-review of `head_sha` is told the bot flagged before (D57). Not `head_sha`'s own review: a
+        dry run reviewed again for posting is the same code, so it gets the prompt it got before.
+        Every older commit counts, not only the last one: after a fix, the next review doesn't repeat
+        the fixed problem, so the review after that would otherwise not know about it."""
+        with self._connect() as db:
+            rows = db.execute(
+                "SELECT c.path, c.line, c.severity, c.category, c.comment FROM comments c "
+                "JOIN reviews r ON r.id = c.review_id WHERE r.pr = ? AND r.head_sha != ? "
+                "ORDER BY r.finished_at DESC, r.id DESC, c.line, c.id", (pr, head_sha)).fetchall()
+        return [dict(r) for r in rows]
+
     def reviews_finished_since(self, since: str) -> list[dict]:
         with self._connect() as db:
             rows = db.execute("SELECT * FROM reviews WHERE finished_at > ? ORDER BY finished_at", (since,)).fetchall()

@@ -14,9 +14,10 @@ pr-review-bot reviews GitHub pull requests with a model running on the laptop, p
 2. Every PR whose latest commit has no review yet becomes a job in `jobs.py`. The database key is PR + commit, so no commit is reviewed twice, even after a crash or a restart. With `--new-only`, the PRs already open when the watcher starts are left alone, so starting it on a repo with a backlog doesn't review and post on all of it (D56).
 3. `review.py` reviews one changed file at a time:
    - `diff.py` splits the diff into hunks and prints a line number next to every line, so the model copies line numbers instead of counting them.
+   - A review of a PR's new commit is also told what the bot flagged on the PR's older commits, and not to suggest bringing any of it back (D57). A PR's first review gets the same prompt as before.
    - A JSON schema is built for that file: `line` may only be a line GitHub accepts comments on, and `severity` and `category` come from fixed lists. Ollama turns the schema into a grammar, so the answer always parses (constrained decoding).
    - The answer is checked with pydantic. Style nitpicks are dropped by code, because every model ignored "skip style" in the prompt.
-4. `post.py` posts one GitHub review per commit: a summary plus inline comments, with suggested changes when they parse.
+4. `post.py` posts one GitHub review per commit: a summary plus inline comments. A suggestion becomes a one-click suggested change only if it parses in place of its line and passes the same checks as a fix (`fixcheck.py`). One that parses but fails is left out, and its comment is posted without it (D57); one that doesn't parse is shown as plain text.
 5. Every step is written to the activity log in SQLite (`store.py`).
 
 **2. When you're back: the chatbot** (`python -m prbot chat`, then http://127.0.0.1:7860)
@@ -35,7 +36,7 @@ pr-review-bot reviews GitHub pull requests with a model running on the laptop, p
 
 1. "Fix PR #5." → `fixer.propose` asks the model for replacement code for each flagged line (up to 3) and checks the patched file (`fixcheck.py`, D55): it must compile, and every name the fix adds must exist. Imports are checked against the repo's own files at the PR's commit and against Python's standard library, without running anything. A fix that fails gets one more try, with the reason. Then the chat shows the diff. Nothing changes on GitHub yet.
 2. Only when a person types `apply` does the page (not the model) call `fixer.apply`. It commits through GitHub's API, and refuses if the branch moved since the proposal or the PR comes from a fork.
-3. The watcher sees the new commit and reviews it like any other.
+3. The watcher sees the new commit and reviews it like any other, knowing what it flagged before (D57).
 
 ## Shared parts
 
